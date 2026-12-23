@@ -225,7 +225,7 @@ private final class ProfilePhotoBackdropView: UIView {
     private let statusFade = CAGradientLayer()
     private var renderTask: Task<Void, Never>?
     private var palette: [UIColor] = []
-    private var height: CGFloat = 0
+    private var revealHeight: CGFloat = 0
     private var offset: CGFloat = 0
 
     override init(frame: CGRect) {
@@ -271,9 +271,9 @@ private final class ProfilePhotoBackdropView: UIView {
     }
 
     func reveal(height: CGFloat, offset: CGFloat) {
-        guard height != self.height || offset != self.offset else { return }
-        if self.height != height {
-            self.height = height
+        guard height != self.revealHeight || offset != self.offset else { return }
+        if self.revealHeight != height {
+            self.revealHeight = height
             setNeedsLayout()
         }
         self.offset = offset
@@ -282,7 +282,7 @@ private final class ProfilePhotoBackdropView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 0, height > 0 else { return }
+        guard bounds.width > 0, revealHeight > 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -302,13 +302,13 @@ private final class ProfilePhotoBackdropView: UIView {
         }
         // Keep the face framed like the crop editor. Only the two feathered
         // boundaries move, never the photo, and no blur is computed while scrolling.
-        let imageFrame = CGRect(x: 0, y: 0, width: bounds.width, height: height + 32)
+        let imageFrame = CGRect(x: 0, y: 0, width: bounds.width, height: revealHeight + 32)
         photoView.frame = imageFrame
         softened.frame = imageFrame
-        statusFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(136, height * 0.5))
+        statusFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(136, revealHeight * 0.5))
         statusFade.colors = [surface.withAlphaComponent(0.38).cgColor, surface.withAlphaComponent(0).cgColor]
         let length = imageFrame.height
-        let feather = min(190, height * 0.48)
+        let feather = min(190, revealHeight * 0.48)
         let locations = (0...7).map { index in
             let fraction = 1 - CGFloat(index) / 7
             return NSNumber(value: Double(1 - feather / length * fraction))
@@ -319,9 +319,9 @@ private final class ProfilePhotoBackdropView: UIView {
     }
 
     private func updateMasks() {
-        let length = height + 32
-        let edge = min(length, height - offset)
-        let feather = min(190, height * 0.48)
+        let length = revealHeight + 32
+        let edge = min(length, revealHeight - offset)
+        let feather = min(190, revealHeight * 0.48)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         clearMask.frame = CGRect(x: 0, y: edge - length - feather * 0.16, width: bounds.width, height: length)

@@ -1183,7 +1183,9 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
         }
 
         if contactThread.contactAddress == address {
-            didLoadContactPhoto = false
+            if usesContactPhotoCover {
+                contactPhotoCover.updatePhoto(for: thread, force: true)
+            }
             reloadThreadAndUpdateContent()
         }
     }
