@@ -1,0 +1,111 @@
+name: Whispelo iOS preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      xcode_version:
+        description: Xcode version for this build
+        type: choice
+        default: '27.2'
+        options:
+          - '27.2'
+          - '27.1'
+      clean_build:
+        description: Build without restoring Xcode or SwiftPM caches
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'Arsen456-sudo/Whispelo-iOS' && github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode_version }}.app/Contents/Developer
+      BUILD_XCODE_VERSION: ${{ inputs.xcode_version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare Xcode
+        id: xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$BUILD_XCODE_VERSION" == '27.2' ]]; then
+            python3 Scripts/check_xcode_version.py --relaxed
+          else
+            xcodebuild -version | grep -Fx "Xcode $BUILD_XCODE_VERSION"
+          fi
+          xcodebuild -downloadComponent MetalToolchain
+          signature=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; } | shasum -a 256 | cut -c 1-16)
+          echo "signature=$signature" >> "$GITHUB_OUTPUT"
+
+      - name: Restore incremental Xcode build and SwiftPM dependencies
+        if: ${{ !inputs.clean_build }}
+        uses: irgaly/xcode-cache@4141f139f00e335c6e1031fb93e667181f86146f # v1.9.2
+        env:
+          CACHE_PREFIX: ios-device-release-v1-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('.github/workflows/ios-device-build.yml', 'Signal.xcodeproj/project.pbxproj', 'Signal.xcworkspace/contents.xcworkspacedata', 'Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Config/**/*.xcconfig', 'BinaryDependencies/**/Package.swift') }}
+        with:
+          key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}
+          restore-keys: ${{ env.CACHE_PREFIX }}-
+          deriveddata-directory: ${{ runner.temp }}/SignalDerivedData
+          sourcepackages-directory: ${{ runner.temp }}/SignalSourcePackages
+          swiftpm-cache-key: ios-device-swiftpm-v1-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-mtime-targets: |
+            **/*.xcconfig
+            **/*.xcfilelist
+            **/*.pbxproj
+            **/*.xcworkspacedata
+            Scripts/**/*.sh
+
+      - name: Build and package Whispelo for iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          derived_data="$RUNNER_TEMP/SignalDerivedData"
+          xcodebuild \
+            -workspace Signal.xcworkspace \
+            -scheme Signal \
+            -configuration 'App Store Release' \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$derived_data" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SignalSourcePackages" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            DEVELOPMENT_TEAM='' \
+            SIGNAL_BUNDLEID_PREFIX=com.koda.preview \
+            build
+
+          # The packager verifies the bundle ID so updates can use the same Sideloadly identity.
+          package="$RUNNER_TEMP/SignalPackage"
+          mkdir -p "$package/Payload"
+          ditto "$derived_data/Build/Products/App Store Release-iphoneos/Signal.app" "$package/Payload/Signal.app"
+          python3 Scripts/package-sideload-preview.py "$package/Payload/Signal.app"
+          ditto -c -k --keepParent "$package/Payload" "$package/Whispelo-preview.ipa"
+
+
+          source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+          echo "Whispelo preview. Corresponding source: $source" > "$package/SOURCE.txt"
+          cp LICENSE "$package/LICENSE"
+          cp Signal/Settings.bundle/Acknowledgements.plist "$package/Acknowledgements.plist"
+          echo "[Source for this IPA]($source)" >> "$GITHUB_STEP_SUMMARY"
+          unzip -tq "$package/Whispelo-preview.ipa"
+
+      - name: Save preview and source reference
+        uses: actions/upload-artifact@v6
+        with:
+          retention-days: 3
+          name: Whispelo-iPhone-preview
+          path: |
+            ${{ runner.temp }}/SignalPackage/Whispelo-preview.ipa
+            ${{ runner.temp }}/SignalPackage/SOURCE.txt
+            ${{ runner.temp }}/SignalPackage/LICENSE
+            ${{ runner.temp }}/SignalPackage/Acknowledgements.plist
+          if-no-files-found: error

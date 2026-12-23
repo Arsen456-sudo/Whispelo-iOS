@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Whispelo צריך להשתמש ב־Apple Music כדי לנגן צרופות מדיה.";
+NSCameraUsageDescription = "Whispelo משתמש במצלמה שלך כדי לצלם ועבור שיחות וידאו.";
+NSContactsUsageDescription = "Whispelo משתמש באנשי הקשר שלך כדי למצוא משתמשים שאתה מכיר. אנחנו לא מאחסנים את אנשי הקשר שלך על השרת.";
+NSFaceIDUsageDescription = "נעילת המסך של Whispelo משתמשת ב־Face ID.";
+NSLocationWhenInUseUsageDescription = "Whispelo צריך גישה אל המיקום שלך על מנת לשתף את המיקום הנוכחי שלך.";
+NSMicrophoneUsageDescription = "Whispelo צריך גישה אל המיקרופון שלך כדי לבצע ולקבל שיחות טלפון וכדי להקליט הודעות קוליות.";
+NSPhotoLibraryAddUsageDescription = "Whispelo ישמור תצלומים בסיפרייה שלך.";
+NSPhotoLibraryUsageDescription = "Whispelo ייתן לך לבחור אילו תמונות לשלוח מתוך הסיפרייה שלך.";
+NSLocalNetworkUsageDescription = "Whispelo משתמש ברשת המקומית כדי להתיר לך להעביר ישירות את חשבונך אל טלפון חדש. הרשת המקומית לא תהיה בשימוש אלא אם תבחר במפורש ליזום העברה אל מכשיר חדש.";

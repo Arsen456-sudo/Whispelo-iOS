@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Ní mór do Whispelo Apple Music a úsáid chun ceangaltáin mheáin a sheinm.";
+NSCameraUsageDescription = "Úsáideann Whispelo do cheamara chun pictiúir a ghlacadh agus le haghaidh físghlaonna.";
+NSContactsUsageDescription = "Úsáideann Whispelo do chuid teagmhálaithe chun teacht ar dhaoine a bhfuil aithne agat orthu. Ní stórálaimid do chuid teagmhálaithe ar an bhfreastalaí.";
+NSFaceIDUsageDescription = "Baineann an Scáileán Glasála in Whispelo úsáid as Face ID.";
+NSLocationWhenInUseUsageDescription = "Caithfidh tú an áit ina bhfuil tú a nochtadh do Whispelo chun í chomhroinnt.";
+NSMicrophoneUsageDescription = "Tá rochtain ar do mhicreafón de dhíth ar Whispelo chun glaonna a chur nó a fháil, agus chun glórphoist a thaifeadadh.";
+NSPhotoLibraryAddUsageDescription = "Sábhálfaidh Whispelo pictiúir i do leabharlann.";
+NSPhotoLibraryUsageDescription = "Ligfidh Whispelo duit na pictiúir le seoladh a roghnú ó do leabharlann.";
+NSLocalNetworkUsageDescription = "Whispelo uses the local network to allow you to directly transfer your account to a new phone. It will not be used unless you explicitly choose to initiate a transfer to a new device.";

@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Whispelo ۋاسىتە قوشۇمچىسىنى قويۇشتا Apple Music نى ئىشلىتىشى لازىم.";
+NSCameraUsageDescription = "‫Whispelo سۈرەت تارتىش ۋە سىنلىق پاراڭلىشىشتا كامېرايىڭىزنى ئىشلىتىدۇ.";
+NSContactsUsageDescription = "Whispelo سىز تونۇيدىغانلارنى ئىزدەش ئۈچۈن ئالاقىداشلىرىڭىزنى ئىشلىتىدۇ. ئالاقىداشلىرىڭىزنى مۇلازىمېتىردا ساقلىمايمىز.";
+NSFaceIDUsageDescription = "Whispelo نىڭ ئېكران قۇلۇپى چىراي ID سىنى ئىشلىتىدۇ.";
+NSLocationWhenInUseUsageDescription = "‫Whispelo ھازىرقى ئورنىڭىزنى ھەمبەھىرلەش ئۈچۈن ئورۇن ئۇچۇرىڭىزنى زىيارەت قىلىشى لازىم.";
+NSMicrophoneUsageDescription = "‫Whispelo تېلېفوندىن چاقىرىش ۋە قوبۇل قىلىش، ھەم ئۈن ئۈچۇرنى خاتىرىلەش ئۈچۈن مىكروفونىڭىزنى زىيارەت قىلىشى لازىم.";
+NSPhotoLibraryAddUsageDescription = "Whispelo سۈرەتلەرنى سۈرەتدانىڭىزغا ساقلايدۇ.";
+NSPhotoLibraryUsageDescription = "ھەمبەھىرلەيدىغان سۈرەتنى Whispelo سۈرەتدانىڭىزدىن تاللاتقۇزىدۇ.";
+NSLocalNetworkUsageDescription = "Whispelo يەرلىك تورنى ئىشلىتىپ ھېساباتىڭىزنى بىۋاسىتە يېڭى تېلېفونغا يۆتكىشىڭىزگە يول قويىدۇ. پەقەت سىز يۆتكەشنى قوزغاتقاندىلا ئاندىن Whispelo بۇ ھوقۇقنى ئىشلىتىپ يېڭى ئۈسكۈنىگە يۆتكەيدۇ.";

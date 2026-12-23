@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Whispelo користи Apple Music за пуштање медија из прилога.";
+NSCameraUsageDescription = "Whispelo користи вашу камеру за снимање фотографија и за видео позиве.";
+NSContactsUsageDescription = "Whispelo користи ваше контакте да пронађе људе које познајете. Ваше контакте не складиштимо на серверу.";
+NSFaceIDUsageDescription = "Whispelo-ово закључавање екрана користи Face ID.";
+NSLocationWhenInUseUsageDescription = "Whispelo-у је потребан приступ вашој локацији да бисте могли да поделите тренутну локацију.";
+NSMicrophoneUsageDescription = "Whispelo-у је потребан приступ микрофону за позиве и снимање гласовних порука.";
+NSPhotoLibraryAddUsageDescription = "Whispelo ће сачувати слике у вашој галерији.";
+NSPhotoLibraryUsageDescription = "Whispelo вам омогућава избор слика за слање из ваше галерије.";
+NSLocalNetworkUsageDescription = "Whispelo користи локалну мрежу да би вам омогућио да директно пребаците налог на нови телефон. Неће се користити осим ако изричито не одлучите да започнете пренос на нови уређај.";

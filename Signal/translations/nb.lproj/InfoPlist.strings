@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Whispelo trenger tilgang til Apple Music for å spille av mediavedlegg.";
+NSCameraUsageDescription = "Whispelo bruker kameraet ditt til å ta bilder og i videosamtaler.";
+NSContactsUsageDescription = "Whispelo benytter kontaktene dine for å finne brukere du kjenner. Vi lagrer ikke kontaktene dine på våre servere.";
+NSFaceIDUsageDescription = "Whispelo sin skjermlås benytter Face ID.";
+NSLocationWhenInUseUsageDescription = "Whispelo trenger stedstilgang for å dele posisjonen din.";
+NSMicrophoneUsageDescription = "Whispelo trenger tilgang til mikrofonen din for å kunne foreta anrop, motta telefonsamtaler og ta opp talemeldinger.";
+NSPhotoLibraryAddUsageDescription = "Whispelo vil lagre bilder i biblioteket ditt.";
+NSPhotoLibraryUsageDescription = "Whispelo vil la deg velge hvilke bilder du ønsker å dele fra biblioteket ditt.";
+NSLocalNetworkUsageDescription = "Whispelo benytter seg av det lokale nettverket for å flytte kontoen din til en ny telefon. Det vil ikke bli benyttet med mindre du eksplisitt velger å starte en overføring til en ny enhet.";

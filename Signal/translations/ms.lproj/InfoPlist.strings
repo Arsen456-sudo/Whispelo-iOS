@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Whispelo perlu menggunakan Apple Music untuk memainkan lampiran media.";
+NSCameraUsageDescription = "Whispelo menggunakan kamera anda untuk mengambil gambar dan untuk panggilan video.";
+NSContactsUsageDescription = "Whispelo menggunakan kenalan anda untuk mencari pengguna yang anda kenali. Kami tidak menyimpan kenalan anda di pelayan.";
+NSFaceIDUsageDescription = "Kunci Skrin Whispelo menggunakan Face ID.";
+NSLocationWhenInUseUsageDescription = "Whispelo memerlukan akses kepada lokasi anda untuk kongsikan lokasi semasa anda.";
+NSMicrophoneUsageDescription = "Whispelo memerlukan akses kepada mikrofon anda untuk membuat dan menerima panggilan telefon serta merakam mesej suara.";
+NSPhotoLibraryAddUsageDescription = "Whispelo akan menyimpan foto ke perpustakaan anda.";
+NSPhotoLibraryUsageDescription = "Whispelo akan membenarkan anda memilih foto daripada perpustakaan anda untuk dihantar.";
+NSLocalNetworkUsageDescription = "Whispelo menggunakan rangkaian tempatan untuk membolehkan anda memindahkan akaun anda terus ke telefon baharu. Ia tidak akan digunakan melainkan anda memilih secara jelas untuk melakukan pemindahan ke peranti baharu.";

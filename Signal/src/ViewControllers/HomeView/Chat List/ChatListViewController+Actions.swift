@@ -1,0 +1,58 @@
+//
+// Copyright 2021 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import SignalServiceKit
+
+extension ChatListViewController {
+    func selectPreviousConversation() {
+        Logger.info("")
+
+        // If we have presented a conversation list (the archive) navigate through that instead.
+        if let presentedChatListViewController {
+            presentedChatListViewController.selectPreviousConversation()
+            return
+        }
+
+        let currentThread = homeTabBarController?.selectedThread
+        if
+            let previousIndexPath = renderState.indexPath(beforeThread: currentThread),
+            let threadUniqueId = renderState.threadUniqueId(forIndexPath: previousIndexPath)
+        {
+            presentThread(threadUniqueId: threadUniqueId, action: .compose, animated: true)
+        }
+    }
+
+    func selectNextConversation() {
+        Logger.info("")
+
+        // If we have presented a conversation list (the archive) navigate through that instead.
+        if let presentedChatListViewController {
+            presentedChatListViewController.selectNextConversation()
+            return
+        }
+
+        let currentThread = homeTabBarController?.selectedThread
+        if
+            let nextIndexPath = renderState.indexPath(afterThread: currentThread),
+            let threadUniqueId = renderState.threadUniqueId(forIndexPath: nextIndexPath)
+        {
+            presentThread(threadUniqueId: threadUniqueId, action: .compose, animated: true)
+        }
+    }
+
+    func presentThread(
+        threadUniqueId: String,
+        action: ConversationViewAction = .none,
+        focusMessage: ConversationFocusMessage? = nil,
+        animated: Bool,
+    ) {
+        homeTabBarController?.presentThread(
+            threadUniqueId: threadUniqueId,
+            action: action,
+            focusMessage: focusMessage,
+            animated: animated,
+        )
+    }
+}

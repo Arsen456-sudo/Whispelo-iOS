@@ -1,0 +1,26 @@
+#!/bin/bash
+set -e
+set -u
+set -o pipefail
+
+BASE_DIR="$(git rev-parse --show-toplevel)"
+
+cd "$BASE_DIR"
+
+BUILD_FLAGS_FILE="SignalServiceKit/Environment/BuildFlags+Generated.swift"
+if ! grep -Eq '^[[:space:]]*static let current: FeatureBuild = \.production$' "$BUILD_FLAGS_FILE"; then
+  echo "$BUILD_FLAGS_FILE does not set FeatureBuild.current to .production." >&2
+  echo "Run Scripts/feature_flags_production.py (or rel bld) first." >&2
+  exit 1
+fi
+
+bundle exec fastlane deliver \
+  --skip-screenshots \
+  --skip-binary-upload \
+  --force true \
+  --username "$FASTLANE_USERNAME" \
+  --phased_release true \
+  --reset_ratings false \
+  --automatic_release false \
+  --run_precheck_before_submit false \
+  --app_identifier 'org.whispersystems.signal'

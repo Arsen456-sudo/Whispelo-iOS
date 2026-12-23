@@ -1,0 +1,30 @@
+//
+// Copyright 2023 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+public import LibSignalClient
+public import SignalServiceKit
+
+public enum RegistrationMode: CustomDebugStringConvertible {
+    case registering
+    case reRegistering(ReregisteringLocalIdentifiers)
+    case changingNumber(ChangeNumberParams)
+
+    public struct ChangeNumberParams: Codable, Equatable {
+        public let oldE164: E164
+        @AciUuid public var localAci: Aci
+        public let localDeviceId: DeviceId
+    }
+
+    public var debugDescription: String {
+        switch self {
+        case .registering:
+            return "registering"
+        case .reRegistering:
+            return "reRegistering"
+        case .changingNumber:
+            return "changingNumber"
+        }
+    }
+}

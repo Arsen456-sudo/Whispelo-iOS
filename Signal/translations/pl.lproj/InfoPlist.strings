@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Aby odtworzyć załącznik multimedialny, Whispelo musi użyć aplikacji Apple Music.";
+NSCameraUsageDescription = "Whispelo używa aparatu podczas połączeń wideo oraz robienia zdjęć.";
+NSContactsUsageDescription = "Whispelo wykorzystuje Twoje kontakty do wyszukiwania użytkowników, których znasz. Nie przechowujemy kontaktów na naszych serwerach.";
+NSFaceIDUsageDescription = "Blokada ekranu Whispelo wykorzystuje funkcję Face ID.";
+NSLocationWhenInUseUsageDescription = "Aby udostępnić, gdzie obecnie się znajdujesz, Whispelo potrzebuje dostępu do Twojej lokalizacji.";
+NSMicrophoneUsageDescription = "Aby wykonywać i odbierać połączenia oraz nagrywać wiadomości głosowe, Whispelo potrzebuje dostępu do mikrofonu.";
+NSPhotoLibraryAddUsageDescription = "Whispelo będzie zapisywać zdjęcia w Twojej bibliotece.";
+NSPhotoLibraryUsageDescription = "Możesz wybrać, które zdjęcia z biblioteki chcesz wysłać.";
+NSLocalNetworkUsageDescription = "Gdy Whispelo korzysta z sieci lokalnej, możesz przenieść swoje konto bezpośrednio na nowy telefon. Ta sieć nie zostanie użyta, jeśli samodzielnie nie rozpoczniesz przenoszenia konta na nowe urządzenie.";

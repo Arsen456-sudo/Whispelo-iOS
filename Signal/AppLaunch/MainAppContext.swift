@@ -1,0 +1,191 @@
+//
+// Copyright 2023 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+import SignalServiceKit
+import UIKit
+
+class MainAppContext: NSObject, AppContext {
+    static let isSideloadPreview = Bundle.main.object(forInfoDictionaryKey: "KodaPersonalPreview") as? Bool == true
+
+    let type: SignalServiceKit.AppContextType = .main
+
+    let appLaunchTime: Date
+
+    override init() {
+        _reportedApplicationState = AtomicValue(UIApplication.shared.applicationState, lock: .init())
+
+        let launchDate = Date()
+        appLaunchTime = launchDate
+
+        super.init()
+    }
+
+    private let _reportedApplicationState: AtomicValue<UIApplication.State>
+    var reportedApplicationState: UIApplication.State {
+        get { _reportedApplicationState.get() }
+        set {
+            AssertIsOnMainThread()
+            _reportedApplicationState.set(newValue)
+        }
+    }
+
+    // MARK: - Lifecycle
+
+    // These are driven by AppLifecycleManager, rather than by observing
+    // UIApplication notifications, so it can control what happens before
+    // observers are notified.
+
+    func applicationWillEnterForeground() {
+        AssertIsOnMainThread()
+
+        self.reportedApplicationState = .inactive
+
+        BenchManager.bench(title: "Slow WillEnterForeground", logIfLongerThan: 0.2, logInProduction: true) {
+            NotificationCenter.default.post(name: .OWSApplicationWillEnterForeground, object: nil)
+        }
+    }
+
+    func applicationDidEnterBackground() {
+        AssertIsOnMainThread()
+
+        self.reportedApplicationState = .background
+
+        BenchManager.bench(title: "Slow DidEnterBackground", logIfLongerThan: 0.1, logInProduction: true) {
+            NotificationCenter.default.post(name: .OWSApplicationDidEnterBackground, object: nil)
+        }
+    }
+
+    func applicationWillResignActive() {
+        AssertIsOnMainThread()
+
+        self.reportedApplicationState = .inactive
+
+        BenchManager.bench(title: "Slow WillResignActive", logIfLongerThan: 0.1, logInProduction: true) {
+            NotificationCenter.default.post(name: .OWSApplicationWillResignActive, object: nil)
+        }
+    }
+
+    func applicationDidBecomeActive() {
+        AssertIsOnMainThread()
+
+        self.reportedApplicationState = .active
+
+        BenchManager.bench(title: "Slow DidBecomeActive", logIfLongerThan: 0.1, logInProduction: true) {
+            NotificationCenter.default.post(name: .OWSApplicationDidBecomeActive, object: nil)
+        }
+
+        runAppActiveBlocks()
+    }
+
+    // MARK: -
+
+    var isMainAppAndActive: Bool { reportedApplicationState == .active }
+
+    @MainActor
+    var isMainAppAndActiveIsolated: Bool { reportedApplicationState == .active }
+
+    let isRTL: Bool = UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft
+
+    func isInBackground() -> Bool { reportedApplicationState == .background }
+
+    func isAppForegroundAndActive() -> Bool { reportedApplicationState == .active }
+
+    func beginBackgroundTask(with expirationHandler: @escaping BackgroundTaskExpirationHandler) -> UIBackgroundTaskIdentifier {
+        UIApplication.shared.beginBackgroundTask(expirationHandler: expirationHandler)
+    }
+
+    func endBackgroundTask(_ backgroundTaskIdentifier: UIBackgroundTaskIdentifier) {
+        UIApplication.shared.endBackgroundTask(backgroundTaskIdentifier)
+    }
+
+    func frontmostViewController() -> UIViewController? { UIApplication.shared.frontmostViewControllerIgnoringAlerts }
+
+    func openSystemSettings() { UIApplication.shared.openSystemSettings() }
+
+    func open(_ url: URL, completion: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completion) }
+
+    var isRunningTests: Bool {
+#if TESTABLE_BUILD
+        return getenv("runningTests_dontStartApp") != nil
+#else
+        return false
+#endif
+    }
+
+    var frame: CGRect { self.mainWindow?.frame ?? .zero }
+
+    var mainWindow: UIWindow?
+
+    private var appActiveBlocks = [AppActiveBlock]()
+
+    func runNowOrWhenMainAppIsActive(_ block: @escaping AppActiveBlock) {
+        DispatchMainThreadSafe {
+            if self.isMainAppAndActive {
+                block()
+                return
+            }
+            self.appActiveBlocks.append(block)
+        }
+    }
+
+    private func runAppActiveBlocks() {
+        AssertIsOnMainThread()
+        let appActiveBlocks = self.appActiveBlocks
+        self.appActiveBlocks = []
+        for block in appActiveBlocks { block() }
+    }
+
+    func appDocumentDirectoryPath() -> String {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).last!.path
+    }
+
+    func appSharedDataDirectoryPath() -> String {
+        if Self.isSideloadPreview {
+            return sideloadDataDirectory.path
+        }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: TSConstants.applicationGroup)!.path
+    }
+
+    private lazy var sideloadDataDirectory: URL = {
+        do {
+            let fileManager = FileManager.default
+            var directory = try fileManager.url(
+                for: .applicationSupportDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: true,
+            ).appendingPathComponent("KodaPersonalPreview", isDirectory: true)
+            try fileManager.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            )
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try directory.setResourceValues(values)
+            return directory
+        } catch {
+            fatalError("Unable to create sideload storage: \(error)")
+        }
+    }()
+
+    func appDatabaseBaseDirectoryPath() -> String { appSharedDataDirectoryPath() }
+
+    func appUserDefaults() -> UserDefaults {
+        if Self.isSideloadPreview {
+            return .standard
+        }
+        return UserDefaults(suiteName: TSConstants.applicationGroup)!
+    }
+
+    func canPresentNotifications() -> Bool { true }
+
+    let shouldProcessIncomingMessages: Bool = true
+
+    let hasUI: Bool = true
+
+    var debugLogsDirPath: String { DebugLogger.mainAppDebugLogsDirPath }
+}

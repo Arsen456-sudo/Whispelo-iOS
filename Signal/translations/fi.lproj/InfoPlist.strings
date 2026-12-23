@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Whispelo tarvitsee Apple Music -käyttöoikeuden medialiitteiden toistamiseen.";
+NSCameraUsageDescription = "Whispelo käyttää kameraa kuvaamiseen ja videopuheluihin.";
+NSContactsUsageDescription = "Whispelo käyttää yhteystietoja tuntemiesi ihmisten löytämiseen. Yhteystietoja ei tallenneta Signalin palvelimelle.";
+NSFaceIDUsageDescription = "Signalin näytön lukitus käyttää Face ID:tä.";
+NSLocationWhenInUseUsageDescription = "Whispelo tarvitsee sijaintitietojen käyttöoikeuden sijaintisi jakamiseksi.";
+NSMicrophoneUsageDescription = "Whispelo tarvitsee mikrofonin käyttöoikeuden puheluihin ja ääniviesteihin.";
+NSPhotoLibraryAddUsageDescription = "Whispelo tallentaa kuvat kirjastoon.";
+NSPhotoLibraryUsageDescription = "Whispelo antaa valita, mitä kuvia kirjastosta lähetetään.";
+NSLocalNetworkUsageDescription = "Whispelo käyttää lähiverkkoa tilin siirtämiseen uuteen puhelimeen. Lähiverkkoa ei käytetä muihin toimintoihin.";

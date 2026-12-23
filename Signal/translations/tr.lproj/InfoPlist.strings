@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Whispelo'in içerik eklentilerini oynatması için Apple Music'e ihtiyacı var.";
+NSCameraUsageDescription = "Whispelo fotoğraf çekmek ve görüntülü aramalar gerçekleştirmek için kameranızı kullanır.";
+NSContactsUsageDescription = "Whispelo tanıdığınız kullanıcıları bulmak için rehberinizi kullanır. Kişilerinizi sunuclarımızda saklamamaktayız.";
+NSFaceIDUsageDescription = "Whispelo'in Ekran Kilidi Face ID kullanır.";
+NSLocationWhenInUseUsageDescription = "Whispelo'in mevcut konumunuzu paylaşmak için konum erişimine ihtiyacı var.";
+NSMicrophoneUsageDescription = "Whispelo'in sesli aramalar gerçekleştirmek ve sesli iletiler gönderebilmek için mikrofonunuza erişime ihtiyacı var.";
+NSPhotoLibraryAddUsageDescription = "Whispelo fotoğrafları albümlerinize kaydedecektir.";
+NSPhotoLibraryUsageDescription = "Whispelo, göndermek istediğiniz fotoğrafları albümlerinizden seçmenizi sağlayacaktır.";
+NSLocalNetworkUsageDescription = "Whispelo, hesabınızı doğrudan yeni bir telefona aktarmanıza izin vermek için yerel ağı kullanır. Yeni bir aygıta aktarım başlatmayı açıkça seçmediğiniz sürece kullanılmayacaktır.";

@@ -1,0 +1,9 @@
+NSAppleMusicUsageDescription = "Το Whispelo πρέπει να χρησιμοποιήσει το Apple Music για να αναπαράξει συνημμένα πολυμέσα.";
+NSCameraUsageDescription = "Το Whispelo χρησιμοποιεί την κάμερά σου για φωτογραφίες και βιντεοκλήσεις.";
+NSContactsUsageDescription = "Το Whispelo χρησιμοποιεί τις επαφές σου για να βρει χρήστες που γνωρίζεις. Δεν αποθηκεύουμε τις επαφές σου στο server.";
+NSFaceIDUsageDescription = "Το Κλείδωμα Οθόνης του Whispelo χρησιμοποιεί το Face ID.";
+NSLocationWhenInUseUsageDescription = "Το Whispelo χρειάζεται πρόσβαση στην τοποθεσία σου για να μοιραστεί την τρέχουσα τοποθεσία σου.";
+NSMicrophoneUsageDescription = "Το Whispelo χρειάζεται πρόσβαση στο μικρόφωνό σου για να κάνει και λάβει τηλεφωνικές κλήσεις και να ηχογραφήσει ηχητικά μηνύματα.";
+NSPhotoLibraryAddUsageDescription = "Το Whispelo θα αποθηκεύσει φωτογραφίες στη βιβλιοθήκη σου.";
+NSPhotoLibraryUsageDescription = "Το Whispelo θα σε αφήσει να επιλέξεις ποιες φωτογραφίες θα στείλεις από τη βιβλιοθήκη σου.";
+NSLocalNetworkUsageDescription = "Το Whispelo χρησιμοποιεί το τοπικό δίκτυο για να σου επιτρέψει να μεταφέρεις τον λογαριασμό σου απ' ευθείας σε μια νέα συσκευή. Αυτό δεν θα χρησιμοποιηθεί εκτός αν συγκεκριμένα επιλέξεις να ξεκινήσεις τη μεταφορά σε νέα συσκευή.";

@@ -1,0 +1,92 @@
+//
+// Copyright 2023 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+import LibSignalClient
+import SignalServiceKit
+
+extension ProvisioningCoordinatorImpl {
+
+    enum Service {
+
+        enum VerifySecondaryDeviceResponse {
+            case success(ProvisioningServiceResponses.VerifySecondaryDeviceResponse)
+            case obsoleteLinkedDevice
+            case deviceLimitExceeded(DeviceLimitExceededError)
+            case genericError(Error)
+        }
+
+        static func makeVerifySecondaryDeviceRequest(
+            verificationCode: String,
+            aci: Aci,
+            aciPreKeyBundle: RegistrationPreKeyBundle,
+            pniPreKeyBundle: RegistrationPreKeyBundle?,
+            authPassword: String,
+            deviceAttributes: DeviceAttributes,
+            apnRegistrationId: RegistrationRequestFactory.ApnRegistrationId?,
+            networkManager: any NetworkManagerProtocol,
+        ) async -> VerifySecondaryDeviceResponse {
+            let request = ProvisioningRequestFactory.verifySecondaryDeviceRequest(
+                verificationCode: verificationCode,
+                aci: aci,
+                aciPreKeyBundle: aciPreKeyBundle,
+                pniPreKeyBundle: pniPreKeyBundle,
+                authPassword: authPassword,
+                attributes: deviceAttributes,
+                apnRegistrationId: apnRegistrationId,
+            )
+
+            do {
+                let response = try await networkManager.asyncRequest(request)
+                return handleVerifySecondaryDeviceResponse(
+                    statusCode: response.responseStatusCode,
+                    bodyData: response.responseBodyData,
+                )
+            } catch {
+                if error.isNetworkFailureOrTimeout {
+                    return .genericError(error)
+                }
+                guard let error = error as? OWSHTTPError else {
+                    return .genericError(error)
+                }
+                return handleVerifySecondaryDeviceResponse(
+                    statusCode: error.responseStatusCode,
+                    bodyData: error.httpResponseData,
+                )
+            }
+        }
+
+        private static func handleVerifySecondaryDeviceResponse(
+            statusCode: Int,
+            bodyData: Data?,
+        ) -> VerifySecondaryDeviceResponse {
+            let statusCode = ProvisioningServiceResponses.VerifySecondaryDeviceResponseCodes(rawValue: statusCode)
+            switch statusCode {
+            case .success:
+                guard let bodyData else {
+                    return .genericError(OWSAssertionError("Got empty verify secondary device response"))
+                }
+                guard
+                    let response = try? JSONDecoder().decode(
+                        ProvisioningServiceResponses.VerifySecondaryDeviceResponse.self,
+                        from: bodyData,
+                    )
+                else {
+                    return .genericError(OWSAssertionError("Unable to parse verify secondary device response from response"))
+                }
+
+                return .success(response)
+            case .obsoleteLinkedDevice:
+                Logger.warn("Obsolete linked device response")
+                return .obsoleteLinkedDevice
+            case .deviceLimitExceeded:
+                Logger.warn("Device limit exceeded")
+                return .deviceLimitExceeded(DeviceLimitExceededError())
+            case .none, .unexpectedError:
+                return .genericError(OWSAssertionError("Unknown status code"))
+            }
+        }
+    }
+}

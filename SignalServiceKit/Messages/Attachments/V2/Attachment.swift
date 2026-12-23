@@ -1,0 +1,648 @@
+//
+// Copyright 2024 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import CryptoKit
+import Foundation
+
+/// Represents an attachment; a file on local disk and/or a pointer to a file on a CDN.
+public class Attachment {
+
+    public typealias IDType = Int64
+
+    /// SQLite row id.
+    public let id: IDType
+
+    /// For incoming attachments, the blurHash value sent alongside the pointer.
+    /// For outgoing attachments, generated locally.
+    /// Nil for non-visual media.
+    public let blurHash: String?
+
+    /// MIME type we get from the attachment's sender, known even before downloading the attachment.
+    /// **If undownloaded, unverified (spoofable by the sender) and may not match the type of the actual bytes.**
+    /// If downloaded, check ``AttachmentStream/contentType`` for a validated representation of the type..
+    public let mimeType: String
+
+    /// A reduction of `mimeType`.
+    public let contentType: ContentType
+
+    /// Encryption key used for the local file AND media tier.
+    /// If from an incoming message, we get this from the proto, and can reuse it for local and media backup encryption.
+    /// If outgoing, we generate the key ourselves when we create the attachment.
+    public var encryptionKey: Data
+
+    public var streamInfo: StreamInfo?
+
+    /// Information for the latest transit tier upload, if known to be uploaded.
+    /// The encryption key may not match the tip-level encryption key used for the local file;
+    /// they may differ if the attachment was reuploaded for forwarding.
+    public var latestTransitTierInfo: TransitTierInfo?
+
+    /// Information for a transit tier upload using the local encryption key, if known to be uploaded.
+    /// Always uses the local encryption key; will be nil if no upload at the same encryption key is known.
+    public var originalTransitTierInfo: TransitTierInfo?
+
+    /// Used for quoted reply thumbnail attachments.
+    /// The id of the quoted reply's target message's attachment that is to be thumbnail'ed.
+    /// Only relevant for non-streams. At "download" time instead of using the transit tier info
+    /// as the source we use the original attachment's file. Once this attachment is a stream,
+    /// this field should be set to nil (but should just be ignored regardless).
+    public let originalAttachmentIdForQuotedReply: Attachment.IDType?
+
+    /// Validated Sha256 hash of the plaintext of the media content. Used to deduplicate incoming media.
+    /// Nonnull if downloaded OR possibly if restored from a backup (which we trust to have validated).
+    public var plaintextHash: Data?
+
+    /// MediaName used for backups (but assigned even if backups disabled).
+    /// Nonnull if downloaded OR if restored from a backup.
+    public var mediaName: String? {
+        return self.plaintextHash.map {
+            return Attachment.mediaName(plaintextHash: $0, encryptionKey: self.encryptionKey)
+        }
+    }
+
+    /// If null, the resource has not been uploaded to the media tier.
+    public var mediaTierInfo: MediaTierInfo?
+
+    /// Not to be confused with thumbnails used for rendering, or those created for quoted message replies.
+    /// This thumbnail is exclusively used for backup purposes.
+    /// If null, the thumbnail resource has not been uploaded to the media tier.
+    public var thumbnailMediaTierInfo: ThumbnailMediaTierInfo?
+
+    /// Filepath to the encrypted thumbnail file on local disk.
+    /// Not to be confused with thumbnails used for rendering, or those created for quoted message replies.
+    /// This thumbnail is exclusively used for backup purposes.
+    public var localRelativeFilePathThumbnail: String?
+
+    /// The last time the user viewed this attachment ("fullscreen", which really means "not just scrolling past it
+    /// in a conversation"). Set if viewing in the media gallery, story viewer, etc.
+    /// Not set when viewing a thread wallpaper.
+    /// May not be set for e.g. attachments that were viewed before we started tracking this; do not use
+    /// this for anything that would rely on this being historically correct.
+    public var lastFullscreenViewTimestamp: UInt64?
+
+    /// Details for this attachment, if it is audio.
+    public var audioDetails: AudioDetails?
+
+    // MARK: - Inner structs
+
+    /// Information supporting "streaming" video, which requires computing an
+    /// "incremental" MAC rather than one big HMAC verification on the
+    /// fully-downloaded file.
+    public struct IncrementalMacInfo: Equatable {
+        public let mac: Data
+        public let chunkSize: UInt32
+
+        // TODO: validate incremental MACs from external sources
+        // Today, we only set and store incremental MACs we computed ourselves.
+        // Before we can accept them from external sources, we need to
+        // validate them.
+        init(mac: Data, chunkSize: UInt32) {
+            self.mac = mac
+            self.chunkSize = chunkSize
+        }
+    }
+
+    /// Information for the "stream" (the attachment downloaded and locally available).
+    public struct StreamInfo {
+        /// Sha256 hash of the plaintext of the media content. Used to deduplicate incoming media.
+        public let plaintextHash: Data
+
+        /// MediaName used for backups (but assigned even if backups disabled).
+        public let mediaName: String
+
+        /// Byte count of the encrypted fullsize resource
+        public let encryptedByteCount: UInt32
+        ///  Byte count of the decrypted fullsize resource
+        public let unencryptedByteCount: UInt32
+
+        /// A cached pixel size for this attachment, if it is visual media.
+        public var mediaSizePixels: CGSize?
+
+        /// A cached duration for this attachment, if it is video.
+        public var videoDuration: TimeInterval?
+        /// A file path to a cached image file encrypted with this attachment's
+        /// `encryptionKey`, if it is video.
+        public var videoStillFrameRelativeFilePath: String?
+        /// Whether this is an MP4 known to have its `moov` box before its
+        /// `mdat` box, because we produced it ourselves.
+        /// - SeeAlso: `AVAssetWriter.shouldOptimizeForNetworkUse`
+        public let videoIsFastStartMp4: Bool
+
+        /// File digest info.
+        ///
+        /// SHA256Hash(iv + cyphertext + hmac),
+        /// (iv + cyphertext + hmac) is the thing we actually upload to the CDN server, which uses
+        /// the ``encryptionKey`` field.
+        ///
+        /// Generated locally for outgoing attachments.
+        /// Validated for downloaded attachments.
+        public let ciphertextDigest: Data
+
+        /// Filepath to the encrypted fullsize media file on local disk.
+        public let localRelativeFilePath: String
+
+        init(pendingAttachment: PendingAttachment) {
+            self.init(
+                plaintextHash: pendingAttachment.plaintextHash,
+                encryptionKey: pendingAttachment.encryptionKey,
+                encryptedByteCount: pendingAttachment.encryptedByteCount,
+                unencryptedByteCount: pendingAttachment.unencryptedByteCount,
+                mediaSizePixels: pendingAttachment.mediaPixelSize,
+                videoDuration: pendingAttachment.videoDuration,
+                videoStillFrameRelativeFilePath: pendingAttachment.videoStillFrameRelativeFilePath,
+                videoIsFastStartMp4: pendingAttachment.videoIsFastStartMp4,
+                ciphertextDigest: pendingAttachment.ciphertextDigest,
+                localRelativeFilePath: pendingAttachment.localRelativeFilePath,
+            )
+        }
+
+        init(
+            plaintextHash: Data,
+            encryptionKey: Data,
+            encryptedByteCount: UInt32,
+            unencryptedByteCount: UInt32,
+            mediaSizePixels: CGSize?,
+            videoDuration: TimeInterval?,
+            videoStillFrameRelativeFilePath: String?,
+            videoIsFastStartMp4: Bool,
+            ciphertextDigest: Data,
+            localRelativeFilePath: String,
+        ) {
+            self.plaintextHash = plaintextHash
+            self.mediaName = Attachment.mediaName(plaintextHash: plaintextHash, encryptionKey: encryptionKey)
+            self.encryptedByteCount = encryptedByteCount
+            self.unencryptedByteCount = unencryptedByteCount
+            self.mediaSizePixels = mediaSizePixels
+            self.videoDuration = videoDuration
+            self.videoStillFrameRelativeFilePath = videoStillFrameRelativeFilePath
+            self.videoIsFastStartMp4 = videoIsFastStartMp4
+            self.ciphertextDigest = ciphertextDigest
+            self.localRelativeFilePath = localRelativeFilePath
+        }
+    }
+
+    /// Details only applicable to audio attachments.
+    public struct AudioDetails: Equatable {
+        /// Duration of the audio.
+        public var duration: TimeInterval
+
+        /// This attachment's waveform.
+        public var waveform: AudioWaveform?
+
+        /// A file path to an archived ``AudioWaveform`` encrypted with this
+        /// attachment's `encryptionKey`.
+        ///
+        /// Superseded by `waveform`.
+        public var waveformRelativeFilePath: String?
+
+        public init(
+            duration: TimeInterval,
+            waveform: AudioWaveform?,
+            waveformRelativeFilePath: String?,
+        ) {
+            self.duration = duration
+            self.waveform = waveform
+            self.waveformRelativeFilePath = waveformRelativeFilePath
+        }
+
+        init?(pendingAttachment: PendingAttachment) {
+            guard let duration = pendingAttachment.audioDuration else {
+                return nil
+            }
+
+            self.init(
+                duration: duration,
+                waveform: pendingAttachment.audioWaveform,
+                waveformRelativeFilePath: nil,
+            )
+        }
+
+        init?(
+            pointerProto proto: SSKProtoAttachmentPointer,
+        ) {
+            self.init(
+                waveformSamples: proto.hasAudioWaveform ? proto.audioWaveform : nil,
+                durationSeconds: proto.hasAudioDurationSeconds ? proto.audioDurationSeconds : nil,
+            )
+        }
+
+        init?(
+            backupProto proto: BackupProto_FilePointer,
+        ) {
+            self.init(
+                waveformSamples: proto.hasAudioWaveform ? proto.audioWaveform : nil,
+                durationSeconds: proto.hasAudioDurationSeconds ? proto.audioDurationSeconds : nil,
+            )
+        }
+
+        private init?(
+            waveformSamples: Data?,
+            durationSeconds: Float?,
+        ) {
+            guard
+                let durationSeconds,
+                durationSeconds.isFinite,
+                durationSeconds > 0,
+                TimeInterval(durationSeconds) <= .day
+            else {
+                // A valid duration is required for AudioDetails.
+                return nil
+            }
+
+            self.init(
+                duration: TimeInterval(durationSeconds),
+                waveform: waveformSamples.flatMap { try? AudioWaveform(waveformData: $0) },
+                waveformRelativeFilePath: nil,
+            )
+        }
+    }
+
+    public struct TransitTierInfo: Equatable {
+        /// CDN number for the upload in the transit tier (or nil if not uploaded).
+        public let cdnNumber: UInt32
+
+        /// CDN key for the upload in the transit tier (or nil if not uploaded).
+        public let cdnKey: String
+
+        /// If outgoing: Local time the attachment was uploaded to the transit tier, or nil if not uploaded.
+        /// If incoming: timestamp on the message the attachment came in on.
+        /// Used to determine whether reuploading is necessary for e.g. forwarding.
+        public let uploadTimestamp: UInt64
+
+        /// Encryption key used on this transit tier upload.
+        /// May be the same as the local stream encryption key, or may have been rotated for sending.
+        public let encryptionKey: Data
+
+        /// Expected byte count after decrypting the resource off the transit tier (and removing padding).
+        /// Provided by the sender of incoming attachments.
+        public let unencryptedByteCount: UInt32
+
+        /// Digest of the uploaded ciphertext. Generated locally for outgoing
+        /// attachments, and taken off the service proto for incoming ones.
+        ///
+        /// May be missing when restored from a Backup whose `integrityCheck`
+        /// was a plaintext hash.
+        public var ciphertextDigest: Data?
+
+        /// Incremental mac info used for streaming, if available. Only set for streamable types.
+        public let incrementalMacInfo: IncrementalMacInfo?
+
+        /// Timestamp we last tried (and failed) to download from the transit tier.
+        /// Nil if we have not tried or have successfully downloaded.
+        public var lastDownloadAttemptTimestamp: UInt64?
+    }
+
+    public struct MediaTierInfo {
+        /// CDN number for the fullsize upload in the media tier.
+        /// If nil, that means there _might_ be an upload from a prior device that happened after
+        /// that device generated the backup this was restored from. The cdn number (and presence
+        /// of the upload) can be discovered via the list endpoint.
+        public let cdnNumber: UInt32?
+
+        /// Expected byte count after decrypting the resource off the media tier (and removing padding).
+        /// Provided by the sender of incoming attachments.
+        public let unencryptedByteCount: UInt32
+
+        /// Incremental mac info used for streaming, if available. Only set for streamable mime types.
+        public let incrementalMacInfo: IncrementalMacInfo?
+
+        /// If the value in this column doesn’t match the current Backup Subscription Era,
+        /// it should also be considered un-uploaded.
+        /// Set to the current era when uploaded.
+        public let uploadEra: String
+
+        /// Timestamp we last tried (and failed) to download from the media tier.
+        /// Nil if we have not tried or have successfully downloaded.
+        public var lastDownloadAttemptTimestamp: UInt64?
+    }
+
+    public struct ThumbnailMediaTierInfo {
+        /// CDN number for the thumbnail upload in the media tier.
+        /// If nil, that means there _might_ be an upload from a prior device that happened after
+        /// that device generated the backup this was restored from. The cdn number (and presence
+        /// of the upload) can be discovered via the list endpoint.
+        public let cdnNumber: UInt32?
+
+        /// If the value in this column doesn’t match the current Backup Subscription Era,
+        /// it should also be considered un-uploaded.
+        /// Set to the current era when uploaded.
+        public let uploadEra: String
+
+        /// Timestamp we last tried (and failed) to download the thumbnail from the media tier.
+        /// Nil if we have not tried or have successfully downloaded.
+        public var lastDownloadAttemptTimestamp: UInt64?
+    }
+
+    // MARK: - Init
+
+    init(record: Attachment.Record) {
+        guard let id = record.sqliteId else {
+            owsFail("Attachment can only be instantiated from a record with an ID!")
+        }
+
+        self.id = id
+        self.blurHash = record.blurHash
+        self.mimeType = record.mimeType
+        self.contentType = record.contentType
+        self.encryptionKey = record.encryptionKey
+        self.originalAttachmentIdForQuotedReply = record.originalAttachmentIdForQuotedReply
+        self.plaintextHash = record.plaintextHash
+        self.localRelativeFilePathThumbnail = record.localRelativeFilePathThumbnail
+        self.lastFullscreenViewTimestamp = record.lastFullscreenViewTimestamp
+        if let duration = record.audioDurationSeconds {
+            self.audioDetails = AudioDetails(
+                duration: duration,
+                waveform: record.audioWaveformSamples.flatMap {
+                    try? AudioWaveform(waveformData: $0)
+                },
+                waveformRelativeFilePath: record.audioWaveformRelativeFilePath,
+            )
+        } else {
+            self.audioDetails = nil
+        }
+
+        if
+            let plaintextHash = record.plaintextHash,
+            let encryptedByteCount = record.encryptedByteCount,
+            let unencryptedByteCount = record.unencryptedByteCount,
+            let ciphertextDigest = record.ciphertextDigest,
+            let localRelativeFilePath = record.localRelativeFilePath
+        {
+            self.streamInfo = StreamInfo(
+                plaintextHash: plaintextHash,
+                encryptionKey: self.encryptionKey,
+                encryptedByteCount: encryptedByteCount,
+                unencryptedByteCount: unencryptedByteCount,
+                mediaSizePixels: {
+                    if
+                        let width = record.mediaWidthPixels.map({ Int($0) }),
+                        let height = record.mediaHeightPixels.map({ Int($0) })
+                    {
+                        return CGSize(width: width, height: height)
+                    } else {
+                        return nil
+                    }
+                }(),
+                videoDuration: record.videoDurationSeconds,
+                videoStillFrameRelativeFilePath: record.videoStillFrameRelativeFilePath,
+                videoIsFastStartMp4: record.videoIsFastStartMp4,
+                ciphertextDigest: ciphertextDigest,
+                localRelativeFilePath: localRelativeFilePath,
+            )
+        } else {
+            self.streamInfo = nil
+        }
+
+        let latestTransitTierInfo = TransitTierInfo(
+            cdnNumber: record.latestTransitCdnNumber,
+            cdnKey: record.latestTransitCdnKey,
+            uploadTimestamp: record.latestTransitUploadTimestamp,
+            encryptionKey: record.latestTransitEncryptionKey,
+            unencryptedByteCount: record.latestTransitUnencryptedByteCount,
+            ciphertextDigest: record.latestTransitCiphertextDigest,
+            plaintextHash: record.plaintextHash,
+            lastDownloadAttemptTimestamp: record.latestTransitLastDownloadAttemptTimestamp,
+            incrementalMac: record.latestTransitTierIncrementalMac,
+            incrementalMacChunkSize: record.latestTransitTierIncrementalMacChunkSize,
+        )
+        self.latestTransitTierInfo = latestTransitTierInfo
+
+        // "Original" transit tier info is an upload of our local file that may
+        // have been supplanted by a reupload, for example when forwarding. The
+        // original must have our local encryption key and ciphertext digest.
+        if
+            let latestTransitTierInfo,
+            latestTransitTierInfo.encryptionKey == encryptionKey,
+            let ciphertextDigest = record.ciphertextDigest,
+            latestTransitTierInfo.ciphertextDigest == ciphertextDigest
+        {
+            self.originalTransitTierInfo = latestTransitTierInfo
+        } else if
+            let ciphertextDigest = record.ciphertextDigest,
+            record.originalTransitCiphertextDigest == ciphertextDigest
+        {
+            self.originalTransitTierInfo = TransitTierInfo(
+                cdnNumber: record.originalTransitCdnNumber,
+                cdnKey: record.originalTransitCdnKey,
+                uploadTimestamp: record.originalTransitUploadTimestamp,
+                encryptionKey: record.encryptionKey,
+                unencryptedByteCount: record.originalTransitUnencryptedByteCount,
+                ciphertextDigest: record.originalTransitCiphertextDigest,
+                plaintextHash: record.plaintextHash,
+                lastDownloadAttemptTimestamp: nil,
+                incrementalMac: record.originalTransitTierIncrementalMac,
+                incrementalMacChunkSize: record.originalTransitTierIncrementalMacChunkSize,
+            )
+        } else {
+            self.originalTransitTierInfo = nil
+        }
+        self.mediaTierInfo = MediaTierInfo(
+            cdnNumber: record.mediaTierCdnNumber,
+            unencryptedByteCount: record.mediaTierUnencryptedByteCount ?? record.unencryptedByteCount,
+            plaintextHash: record.plaintextHash,
+            uploadEra: record.mediaTierUploadEra,
+            lastDownloadAttemptTimestamp: record.lastMediaTierDownloadAttemptTimestamp,
+            incrementalMac: record.mediaTierIncrementalMac,
+            incrementalMacChunkSize: record.mediaTierIncrementalMacChunkSize,
+        )
+        self.thumbnailMediaTierInfo = ThumbnailMediaTierInfo(
+            cdnNumber: record.thumbnailCdnNumber,
+            uploadEra: record.thumbnailUploadEra,
+            lastDownloadAttemptTimestamp: record.lastThumbnailDownloadAttemptTimestamp,
+        )
+    }
+
+    public func asStream() -> AttachmentStream? {
+        return AttachmentStream(attachment: self)
+    }
+
+    public func asAnyPointer() -> AttachmentPointer? {
+        return AttachmentPointer(attachment: self)
+    }
+
+    public func asBackupThumbnail() -> AttachmentBackupThumbnail? {
+        return AttachmentBackupThumbnail(attachment: self)
+    }
+
+    public static func mediaName(plaintextHash: Data, encryptionKey: Data) -> String {
+        // We use the hexadecimal-encoded [plaintext hash | encryptionKey] as the media name.
+        // This ensures media name collisions occur only between the
+        // same attachment contents encrypted with the same key.
+        var mediaName = Data()
+        mediaName.append(plaintextHash)
+        mediaName.append(encryptionKey)
+        return mediaName.hexadecimalString
+    }
+
+    public enum TransitUploadStrategy {
+        case reuseExistingUpload(Upload.ReusedUploadMetadata)
+        case uploadUsingLocalFileEncryption(Upload.LocalUploadMetadata)
+        case uploadUsingFreshEncryption(AttachmentStream)
+        case missingLocalFile
+    }
+
+    public func transitUploadStrategy(dateProvider: DateProvider) -> TransitUploadStrategy {
+        // We never allow uploads of data we don't have locally.
+        guard let stream = self.asStream() else {
+            return .missingLocalFile
+        }
+
+        if
+            // We have a prior upload
+            let latestTransitTierInfo,
+            // That upload includes a digest
+            let digest = latestTransitTierInfo.ciphertextDigest,
+            // And we are still in the window to reuse it
+            dateProvider().timeIntervalSince(
+                Date(millisecondsSince1970: latestTransitTierInfo.uploadTimestamp),
+            ) <= Upload.Constants.uploadReuseWindow
+        {
+            // We have unexpired transit tier info. Reuse that upload.
+            return .reuseExistingUpload(
+                Upload.ReusedUploadMetadata(
+                    cdnKey: latestTransitTierInfo.cdnKey,
+                    cdnNumber: latestTransitTierInfo.cdnNumber,
+                    key: latestTransitTierInfo.encryptionKey,
+                    digest: digest,
+                    plaintextDataLength: latestTransitTierInfo.unencryptedByteCount,
+                    // Encrypted length is the same regardless of the key used.
+                    encryptedDataLength: stream.encryptedByteCount,
+                    incrementalMacInfo: latestTransitTierInfo.incrementalMacInfo,
+                ),
+            )
+        } else if
+            // This device has never uploaded
+            latestTransitTierInfo == nil,
+            // No media tier info either
+            mediaTierInfo == nil
+        {
+            // Reuse our local encryption for sending.
+            // Without this, we'd have to reupload all our outgoing attacments
+            // in order to copy them to the media tier.
+            return .uploadUsingLocalFileEncryption(Upload.LocalUploadMetadata(
+                fileUrl: stream.fileURL,
+                key: encryptionKey,
+                digest: stream.ciphertextDigest,
+                encryptedDataLength: stream.encryptedByteCount,
+                plaintextDataLength: stream.unencryptedByteCount,
+            ))
+        } else {
+            // Upload from scratch
+            return .uploadUsingFreshEncryption(stream)
+        }
+    }
+}
+
+// MARK: -
+
+private extension Attachment.TransitTierInfo {
+    init?(
+        cdnNumber: UInt32?,
+        cdnKey: String?,
+        uploadTimestamp: UInt64?,
+        encryptionKey: Data?,
+        unencryptedByteCount: UInt32?,
+        ciphertextDigest: Data?,
+        plaintextHash: Data?,
+        lastDownloadAttemptTimestamp: UInt64?,
+        incrementalMac: Data?,
+        incrementalMacChunkSize: UInt32?,
+    ) {
+        guard
+            let cdnNumber,
+            let cdnKey,
+            let uploadTimestamp,
+            let encryptionKey,
+            // We must have one of these two to validate a download.
+            ciphertextDigest != nil || plaintextHash != nil
+        else {
+            return nil
+        }
+        self.cdnNumber = cdnNumber
+        self.cdnKey = cdnKey
+        self.uploadTimestamp = uploadTimestamp
+        self.lastDownloadAttemptTimestamp = lastDownloadAttemptTimestamp
+        self.encryptionKey = encryptionKey
+        // Old clients may have incorrectly persisted `nil` when `0` was provided.
+        self.unencryptedByteCount = unencryptedByteCount ?? 0
+        self.ciphertextDigest = ciphertextDigest
+        if let incrementalMac, let incrementalMacChunkSize {
+            self.incrementalMacInfo = .init(mac: incrementalMac, chunkSize: incrementalMacChunkSize)
+        } else {
+            owsAssertDebug(
+                incrementalMac == nil && incrementalMacChunkSize == nil,
+                "Have partial transit tier incremental mac info!",
+            )
+            self.incrementalMacInfo = nil
+        }
+    }
+}
+
+private extension Attachment.MediaTierInfo {
+    init?(
+        cdnNumber: UInt32?,
+        unencryptedByteCount: UInt32?,
+        plaintextHash: Data?,
+        uploadEra: String?,
+        lastDownloadAttemptTimestamp: UInt64?,
+        incrementalMac: Data?,
+        incrementalMacChunkSize: UInt32?,
+    ) {
+        guard
+            let uploadEra,
+            let unencryptedByteCount,
+            // We need this to address and validate the media tier upload.
+            plaintextHash != nil
+        else {
+            return nil
+        }
+        self.cdnNumber = cdnNumber
+        self.unencryptedByteCount = unencryptedByteCount
+        self.uploadEra = uploadEra
+        self.lastDownloadAttemptTimestamp = lastDownloadAttemptTimestamp
+        if let incrementalMac, let incrementalMacChunkSize {
+            self.incrementalMacInfo = .init(mac: incrementalMac, chunkSize: incrementalMacChunkSize)
+        } else {
+            owsAssertDebug(
+                incrementalMac == nil && incrementalMacChunkSize == nil,
+                "Have partial media tier incremental mac info!",
+            )
+            self.incrementalMacInfo = nil
+        }
+    }
+}
+
+private extension Attachment.ThumbnailMediaTierInfo {
+    init?(
+        cdnNumber: UInt32?,
+        uploadEra: String?,
+        lastDownloadAttemptTimestamp: UInt64?,
+    ) {
+        guard
+            let uploadEra
+        else {
+            owsAssertDebug(
+                uploadEra == nil,
+                "Have partial thumbnail media cdn info!",
+            )
+            return nil
+        }
+        self.cdnNumber = cdnNumber
+        self.uploadEra = uploadEra
+        self.lastDownloadAttemptTimestamp = lastDownloadAttemptTimestamp
+    }
+}
+
+private extension Attachment.IncrementalMacInfo {
+    init?(
+        mac: Data?,
+        chunkSize: UInt32?,
+    ) {
+        guard let mac, let chunkSize else { return nil }
+
+        self.mac = mac
+        self.chunkSize = chunkSize
+    }
+}
