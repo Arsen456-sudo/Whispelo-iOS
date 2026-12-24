@@ -41,6 +41,10 @@ final class ProfilePhotoHeaderView: UIView {
         owner.overrideCellBackgroundColor = UIColor.Signal.secondaryGroupedBackground.withAlphaComponent(0.52)
         table.backgroundColor = .clear
         table.backgroundView = backdrop
+        // Keep text legible without tinting the photograph to match the app theme.
+        backdrop.onContrastChange = { [weak table] style in
+            table?.overrideUserInterfaceStyle = style
+        }
         table.contentInsetAdjustmentBehavior = .never
         table.alwaysBounceVertical = true
         table.sectionHeaderTopPadding = 0
@@ -173,7 +177,9 @@ final class ProfilePhotoHeaderView: UIView {
         }
         let contentHeight = measuredIdentitySize.height
         let crop = ExperimentalProfileDesign.cropSize
-        let ideal = min(size.width * crop.height / crop.width, size.height * 0.56)
+        let croppedHeight = min(size.width * crop.height / crop.width, size.height * 0.56)
+        // Reveal more of the existing fade area without zooming the photograph.
+        let ideal = min(croppedHeight + 26, size.height * 0.60)
         let remaining = size.height - insets.bottom - contentHeight - 80
         photoHeight = max(insets.top + 44, min(ideal, max(size.height * 0.32, remaining))).rounded()
         let headerSize = CGSize(width: size.width, height: photoHeight + contentHeight)
@@ -219,12 +225,11 @@ private final class ProfilePhotoBackdropView: UIView {
     let photoView = UIImageView()
     private let diffuse = UIImageView()
     private let softened = UIImageView()
-    private let veil = CAGradientLayer()
+    var onContrastChange: ((UIUserInterfaceStyle) -> Void)?
     private let clearMask = CAGradientLayer()
     private let softMask = CAGradientLayer()
     private let statusFade = CAGradientLayer()
     private var renderTask: Task<Void, Never>?
-    private var palette: [UIColor] = []
     private var revealHeight: CGFloat = 0
     private var offset: CGFloat = 0
 
@@ -234,7 +239,6 @@ private final class ProfilePhotoBackdropView: UIView {
         backgroundColor = .Signal.groupedBackground
         diffuse.contentMode = .scaleToFill
         addSubview(diffuse)
-        layer.addSublayer(veil)
         for imageView in [softened, photoView] {
             imageView.clipsToBounds = true
             imageView.contentMode = .scaleAspectFill
@@ -257,7 +261,8 @@ private final class ProfilePhotoBackdropView: UIView {
         photoView.image = image
         softened.image = nil
         diffuse.image = nil
-        palette = []
+        backgroundColor = image == nil ? .Signal.groupedBackground : .black
+        if image == nil { onContrastChange?(.unspecified) }
         setNeedsLayout()
         guard let image else { return }
         renderTask = Task { [weak self] in
@@ -265,7 +270,7 @@ private final class ProfilePhotoBackdropView: UIView {
                   !Task.isCancelled, let self else { return }
             self.diffuse.image = result.image
             self.softened.image = result.softened
-            self.palette = result.colors
+            self.onContrastChange?(result.isDark ? .dark : .light)
             self.setNeedsLayout()
         }
     }
@@ -287,22 +292,10 @@ private final class ProfilePhotoBackdropView: UIView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         diffuse.frame = bounds
-        veil.frame = bounds
-        let isDark = traitCollection.userInterfaceStyle == .dark
-        let surface: UIColor = isDark ? .black : .white
-        if palette.isEmpty {
-            veil.colors = nil
-        } else {
-            veil.colors = palette.map { color in
-                var brightness: CGFloat = 0
-                color.getHue(nil, saturation: nil, brightness: &brightness, alpha: nil)
-                let strength = isDark ? 0.22 + brightness * 0.46 : 0.56 + (1 - brightness) * 0.24
-                return color.mixedWith(surface, fraction: strength).withAlphaComponent(0.90).cgColor
-            }
-        }
+        let surface: UIColor = traitCollection.userInterfaceStyle == .dark ? .black : .white
         // Keep the face framed like the crop editor. Only the two feathered
         // boundaries move, never the photo, and no blur is computed while scrolling.
-        let imageFrame = CGRect(x: 0, y: 0, width: bounds.width, height: revealHeight + 32)
+        let imageFrame = CGRect(x: 0, y: 0, width: bounds.width, height: revealHeight + 6)
         photoView.frame = imageFrame
         softened.frame = imageFrame
         statusFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(136, revealHeight * 0.5))
@@ -319,7 +312,7 @@ private final class ProfilePhotoBackdropView: UIView {
     }
 
     private func updateMasks() {
-        let length = revealHeight + 32
+        let length = revealHeight + 6
         let edge = min(length, revealHeight - offset)
         let feather = min(190, revealHeight * 0.48)
         CATransaction.begin()
@@ -339,7 +332,7 @@ private enum ProfileBackdropRenderer {
     private static let paletteContext = CIContext()
 
     @concurrent
-    static func render(_ source: UIImage, surroundings: UIImage?) async -> (image: UIImage, softened: UIImage, colors: [UIColor])? {
+    static func render(_ source: UIImage, surroundings: UIImage?) async -> (image: UIImage, softened: UIImage, isDark: Bool)? {
         guard !Task.isCancelled, let photo = source.normalized().resized(maxDimensionPixels: 360),
               let pixels = photo.cgImage else { return nil }
         let bandHeight = max(1, pixels.height * 2 / 5)
@@ -354,43 +347,30 @@ private enum ProfileBackdropRenderer {
             image = UIGraphicsImageRenderer(size: baseBlur.size, format: format).image { _ in
                 let bounds = CGRect(origin: .zero, size: baseBlur.size)
                 baseBlur.draw(in: bounds)
-                outsideBlur.draw(in: bounds, blendMode: .normal, alpha: 0.28)
+                outsideBlur.draw(in: bounds, blendMode: .normal, alpha: 0.08)
             }
         } else {
             image = baseBlur
         }
 
-        let input = CIImage(cgImage: pixels)
-        let extent = input.extent
-        let bottom = CGRect(x: 0, y: 0, width: extent.width, height: extent.height * 0.40)
-        let overall = Self.averageColor(in: extent, of: input)
-        let low = Self.averageColor(in: bottom, of: input)
         guard !Task.isCancelled else { return nil }
         let softened = (try? photo.withGaussianBlur(radius: 12)) ?? baseBlur
-        return (image, softened, [
-            low.mixedWith(overall, fraction: 0.32),
-            low.mixedWith(overall, fraction: 0.48),
-            overall.mixedWith(low, fraction: 0.27),
-        ])
+        let input = CIImage(cgImage: image.cgImage ?? pixels)
+        return (image, softened, isDarkBackground(input))
     }
 
-    private static func averageColor(in extent: CGRect, of image: CIImage) -> UIColor {
-        let average = image.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: extent)])
+    private static func isDarkBackground(_ image: CIImage) -> Bool {
+        let average = image.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: image.extent)])
         var rgba = [UInt8](repeating: 0, count: 4)
         rgba.withUnsafeMutableBytes { buffer in
             guard let bytes = buffer.baseAddress else { return }
             paletteContext.render(average, toBitmap: bytes, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
         }
-        return UIColor(red: CGFloat(rgba[0]) / 255, green: CGFloat(rgba[1]) / 255, blue: CGFloat(rgba[2]) / 255, alpha: 1)
-    }
-}
-
-private extension UIColor {
-    func mixedWith(_ other: UIColor, fraction: CGFloat) -> UIColor {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
-        var otherR: CGFloat = 0, otherG: CGFloat = 0, otherB: CGFloat = 0
-        getRed(&r, green: &g, blue: &b, alpha: nil)
-        other.getRed(&otherR, green: &otherG, blue: &otherB, alpha: nil)
-        return UIColor(red: r + (otherR - r) * fraction, green: g + (otherG - g) * fraction, blue: b + (otherB - b) * fraction, alpha: 1)
+        func linear(_ component: UInt8) -> Double {
+            let value = Double(component) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(rgba[0]) + 0.7152 * linear(rgba[1]) + 0.0722 * linear(rgba[2])
+        return luminance < 0.179
     }
 }
