@@ -11,9 +11,7 @@ protocol PreviewWallpaperDelegate: AnyObject {
     func previewWallpaperDidComplete(_ vc: PreviewWallpaperViewController)
 }
 
-class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate,
-    MockConversationDelegate
-{
+class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     enum Mode {
         case preset(selectedWallpaper: Wallpaper)
         case photo(selectedPhoto: UIImage)
@@ -40,12 +38,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         return viewController
     }()
 
-    private lazy var mockConversationView = MockConversationView(
-        model: buildMockConversationModel(),
-        hasWallpaper: true,
-        customChatColor: nil,
-        wallpaperThreadId: thread?.uniqueId,
-    )
+    private let sample = UIStackView()
 
     init(mode: Mode, thread: TSThread? = nil, delegate: PreviewWallpaperDelegate) {
         self.mode = mode
@@ -53,8 +46,6 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         self.delegate = delegate
 
         super.init()
-
-        mockConversationView.delegate = self
     }
 
     required init?(coder: NSCoder) {
@@ -91,17 +82,19 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             self?.setCurrentWallpaperAndDismiss()
         }
 
-        mockConversationView.isUserInteractionEnabled = false
-        mockConversationView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(mockConversationView)
+        sample.isUserInteractionEnabled = false
+        sample.axis = .vertical
+        sample.spacing = 8
+        sample.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(sample)
 
         blurButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(blurButton)
 
         NSLayoutConstraint.activate([
-            mockConversationView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
-            mockConversationView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            mockConversationView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            sample.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            sample.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            sample.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
 
             blurButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             blurButton.bottomAnchor.constraint(equalTo: view.layoutMarginsGuide.bottomAnchor, constant: -24),
@@ -208,15 +201,14 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             )
         }
 
-        // Paging between presets changes the color but keeps the same sample text.
-        mockConversationView.customChatColor = chatColor
+        updateSample(color: chatColor)
 
         if #available(iOS 26, *) {
             navigationItem.rightBarButtonItem?.tintColor = chatColor.asValue.asChatUIElementTintColor()
         }
     }
 
-    private func buildMockConversationModel() -> MockConversationView.MockModel {
+    private func updateSample(color: ColorOrGradientSetting) {
         let outgoingText: String = {
             guard let thread else {
                 return OWSLocalizedString(
@@ -247,11 +239,43 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             )
         }
 
-        return MockConversationView.MockModel(items: [
-            .date,
-            .incoming(text: incomingText),
-            .outgoing(text: outgoingText),
-        ])
+        let dim = SSKEnvironment.shared.databaseStorageRef.read { tx in
+            DependenciesBridge.shared.wallpaperStore.fetchDimInDarkModeForRendering(for: thread?.uniqueId, tx: tx)
+        }
+        sample.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (text, outgoing) in [(incomingText, false), (outgoingText, true)] {
+            let row = UIView()
+            let bubble = UIView()
+            bubble.clipsToBounds = true
+            bubble.layer.cornerRadius = 18
+            bubble.layer.cornerCurve = .continuous
+            if outgoing {
+                let fill = ColorOrGradientSwatchView(setting: color, shapeMode: .rectangle)
+                fill.isAccessibilityElement = false
+                bubble.addSubview(fill)
+                fill.autoPinEdgesToSuperviewEdges()
+            } else {
+                ChatStyleCard.applyIncomingFill(to: bubble, wallpaper: true, dim: dim)
+            }
+            let label = UILabel()
+            label.numberOfLines = 3
+            label.font = .dynamicTypeBodyClamped
+            label.adjustsFontForContentSizeCategory = true
+            label.textColor = outgoing ? .white : .Signal.label
+            label.text = text
+            bubble.addSubview(label)
+            label.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(hMargin: 12, vMargin: 8))
+            sample.addArrangedSubview(row)
+            bubble.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(bubble)
+            NSLayoutConstraint.activate([
+                bubble.topAnchor.constraint(equalTo: row.topAnchor),
+                bubble.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+                bubble.widthAnchor.constraint(lessThanOrEqualTo: row.widthAnchor, multiplier: 0.82),
+                outgoing ? bubble.trailingAnchor.constraint(equalTo: row.trailingAnchor)
+                    : bubble.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            ])
+        }
     }
 
     // MARK: - UIPageViewController
@@ -327,9 +351,6 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         }
     }
 
-    // MARK: - MockConversationDelegate
-
-    var mockConversationViewWidth: CGFloat { self.view.width }
 }
 
 private class WallpaperPage: UIViewController, UIScrollViewDelegate {
@@ -362,9 +383,9 @@ private class WallpaperPage: UIViewController, UIScrollViewDelegate {
     private var blurredPhoto: UIImage?
     var shouldBlur = false { didSet { updatePhoto() } }
 
-    private var wallpaperViewHeightPriorityConstraints: [NSLayoutConstraint]!
-    private var wallpaperViewWidthPriorityConstraints: [NSLayoutConstraint]!
-    private var wallpaperViewHeightAndWidthPriorityConstraints: [NSLayoutConstraint]!
+    private var wallpaperViewHeightPriorityConstraints: [NSLayoutConstraint] = []
+    private var wallpaperViewWidthPriorityConstraints: [NSLayoutConstraint] = []
+    private var wallpaperViewHeightAndWidthPriorityConstraints: [NSLayoutConstraint] = []
 
     private var wallpaperView: WallpaperView?
     private var wallpaperPreviewView: UIView?
@@ -373,9 +394,7 @@ private class WallpaperPage: UIViewController, UIScrollViewDelegate {
     private var previousReferenceSize: CGSize = .zero
 
     override func loadView() {
-        let rootView = ManualLayoutViewWithLayer(name: "rootView")
-        rootView.shouldDeactivateConstraints = false
-        rootView.translatesAutoresizingMaskIntoConstraints = true
+        let rootView = UIView()
         rootView.backgroundColor = .black
         view = rootView
 
@@ -509,7 +528,8 @@ private class WallpaperPage: UIViewController, UIScrollViewDelegate {
     }
 
     func updateWallpaperConstraints(reference: CGSize) {
-        guard scrollView != nil, let imageSize = photo?.size else { return }
+        guard scrollView != nil, reference.width > 0, reference.height > 0,
+              let imageSize = photo?.size, imageSize.width > 0, imageSize.height > 0 else { return }
 
         NSLayoutConstraint.deactivate(wallpaperViewWidthPriorityConstraints)
         NSLayoutConstraint.deactivate(wallpaperViewHeightPriorityConstraints)
@@ -539,7 +559,9 @@ private class WallpaperPage: UIViewController, UIScrollViewDelegate {
             return view.renderAsImage()
         }
 
-        guard let source = shouldBlur ? blurredPhoto : photo, !scrollView.bounds.isEmpty else { return nil }
+        guard let source = shouldBlur ? blurredPhoto : photo,
+              !scrollView.bounds.isEmpty, scrollView.contentSize.width > 0,
+              scrollView.contentSize.height > 0 else { return nil }
         let viewForSnapshotting = UIView(frame: CGRect(origin: .zero, size: scrollView.bounds.size))
         viewForSnapshotting.clipsToBounds = true
         let imageView = UIImageView(image: source)
@@ -576,14 +598,19 @@ private class BlurButton: UIButton {
             for: .primaryActionTriggered,
         )
 
-        var configuration = UIButton.Configuration.borderless()
-        configuration.baseForegroundColor = .white
+        var configuration: UIButton.Configuration
+        if #available(iOS 26, *) {
+            configuration = .glass()
+        } else {
+            configuration = .filled()
+            configuration.baseBackgroundColor = UIColor.black.withAlphaComponent(0.65)
+            configuration.baseForegroundColor = .white
+        }
         configuration.title = OWSLocalizedString(
             "WALLPAPER_PREVIEW_BLUR_BUTTON",
             comment: "Blur button on wallpaper preview.",
         )
-        configuration.attributedTitle?.font = .dynamicTypeSubheadline.semibold()
-        configuration.image = UIImage(imageLiteralResourceName: "circle-compact")
+        configuration.image = UIImage(systemName: "circle")
         configuration.imagePlacement = .leading
         configuration.imageColorTransformer = UIConfigurationColorTransformer { _ in
             .Signal.accent
@@ -591,12 +618,6 @@ private class BlurButton: UIButton {
         configuration.imagePadding = 8
         configuration.contentInsets = .init(top: 12, leading: 14, bottom: 12, trailing: 16)
         configuration.cornerStyle = .capsule
-        configuration.background = {
-            var background = UIBackgroundConfiguration.clear()
-            background.customView = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
-            return background
-        }()
-
         self.configuration = configuration
 
         isSelected = false
@@ -609,11 +630,11 @@ private class BlurButton: UIButton {
     override var isSelected: Bool {
         didSet {
             let image = isSelected
-                ? UIImage(imageLiteralResourceName: "check-circle-fill-compact")
-                : UIImage(imageLiteralResourceName: "circle-compact")
+                ? UIImage(systemName: "checkmark.circle.fill")
+                : UIImage(systemName: "circle")
             UIView.transition(
                 with: self,
-                duration: 0.15,
+                duration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.15,
                 options: .transitionCrossDissolve,
             ) {
                 self.configuration?.image = image

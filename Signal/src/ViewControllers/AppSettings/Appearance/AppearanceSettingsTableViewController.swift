@@ -8,7 +8,7 @@ import SignalUI
 
 final class AppearanceSettingsTableViewController: ColorAndWallpaperSettingsViewController {
     private let modes: [ThemeDataStore.Appearance] = [.system, .light, .dark]
-    private let themeControl = UISegmentedControl()
+    private var themeCards: [AppearanceChoiceButton] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -21,42 +21,91 @@ final class AppearanceSettingsTableViewController: ColorAndWallpaperSettingsView
         let gallery = AppIconSettingsTableViewController()
         addChild(gallery)
         gallery.view.clipsToBounds = true
-        gallery.view.layer.cornerRadius = 24
+        gallery.view.layer.cornerRadius = 20
         gallery.view.layer.cornerCurve = .continuous
         sections.addArrangedSubview(gallery.view)
-        gallery.view.heightAnchor.constraint(equalToConstant: 312).isActive = true
+        gallery.view.heightAnchor.constraint(equalToConstant: 360).isActive = true
         gallery.didMove(toParent: self)
         sections.setCustomSpacing(24, after: gallery.view)
 
         let themeTitle = OWSLocalizedString("SETTINGS_APPEARANCE_THEME_TITLE", comment: "The title for the theme section in the appearance settings.")
         addHeading(themeTitle)
-        themeControl.accessibilityLabel = themeTitle
-        for (index, mode) in modes.enumerated() {
-            themeControl.insertSegment(withTitle: ThemeSettingsTableViewController.nameForThemeMode(mode), at: index, animated: false)
+        let row = UIStackView()
+        row.distribution = .fillEqually
+        row.spacing = 12
+        sections.addArrangedSubview(row)
+        for mode in modes {
+            let card = AppearanceChoiceButton(frame: .zero)
+            let symbol: String
+            let ink: UIColor
+            switch mode {
+            case .system:
+                symbol = "circle.lefthalf.filled"
+                card.backgroundColor = .Signal.secondaryGroupedBackground
+                ink = .Signal.label
+            case .light:
+                symbol = "sun.max"
+                card.backgroundColor = .white
+                ink = .black
+            case .dark:
+                symbol = "moon"
+                card.backgroundColor = UIColor(white: 0.11, alpha: 1)
+                ink = .white
+            }
+            let name = ThemeSettingsTableViewController.nameForThemeMode(mode)
+            let image = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .medium)))
+            image.contentMode = .center
+            image.tintColor = ink
+            let label = UILabel()
+            label.font = .preferredFont(forTextStyle: .subheadline)
+            label.adjustsFontForContentSizeCategory = true
+            label.textColor = ink
+            label.textAlignment = .center
+            label.text = name
+            label.numberOfLines = 0
+            let stack = UIStackView(arrangedSubviews: [image, label])
+            stack.axis = .vertical
+            stack.spacing = 8
+            stack.isUserInteractionEnabled = false
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 28),
+                stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 8),
+                stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
+                stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+                image.heightAnchor.constraint(equalToConstant: 28),
+            ])
+            card.accessibilityLabel = name
+            card.addAction(UIAction { [weak self] _ in self?.changeTheme(mode) }, for: .primaryActionTriggered)
+            themeCards.append(card)
+            row.addArrangedSubview(card)
         }
-        themeControl.selectedSegmentIndex = modes.firstIndex(of: Theme.getOrFetchCurrentMode()) ?? 0
-        themeControl.addAction(UIAction { [weak self] _ in self?.changeTheme() }, for: .valueChanged)
-        sections.addArrangedSubview(themeControl)
-        themeControl.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        syncThemeCards()
+    }
+
+    private func syncThemeCards() {
+        let current = Theme.getOrFetchCurrentMode()
+        for (card, mode) in zip(themeCards, modes) {
+            card.isSelected = mode == current
+        }
     }
 
     override func themeDidChange() {
         super.themeDidChange()
-        guard themeControl.numberOfSegments == modes.count else { return }
-        themeControl.selectedSegmentIndex = modes.firstIndex(of: Theme.getOrFetchCurrentMode()) ?? 0
+        if isViewLoaded { syncThemeCards() }
     }
 
-    private func changeTheme() {
-        let index = themeControl.selectedSegmentIndex
-        guard modes.indices.contains(index) else { return }
-        let mode = modes[index]
+    private func changeTheme(_ mode: ThemeDataStore.Appearance) {
         guard mode != Theme.getOrFetchCurrentMode() else { return }
         if let window = view.window, !UIAccessibility.isReduceMotionEnabled {
             UIView.transition(with: window, duration: 0.25, options: .transitionCrossDissolve, animations: {
                 Theme.setCurrentMode(mode)
+                self.syncThemeCards()
             })
         } else {
             Theme.setCurrentMode(mode)
+            syncThemeCards()
         }
     }
 }
