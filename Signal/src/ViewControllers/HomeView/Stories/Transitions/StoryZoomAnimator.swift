@@ -166,14 +166,14 @@ class StoryZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
             storyViewContainer.alpha = 0
 
             UIView.animateKeyframes(withDuration: totalDuration, delay: 0) {
-                animateThumbnailFade()
-                animatePresentation(
-                    delay: presentationDelay,
+                self.animateThumbnailFade()
+                self.animatePresentation(
+                    delay: self.presentationDelay,
                     endFrame: presentedFrame,
                     storyViewEndSize: presentedFrame.size,
-                    storyCardLayout: storyCardLayout,
+                    storyCardLayout: self.storyCardLayout,
                 )
-                animateChromeFade(delay: presentationDelay + presentationDuration)
+                self.animateChromeFade(delay: self.presentationDelay + self.presentationDuration)
             } completion: { _ in
                 self.storyViewContainer.removeFromSuperview()
                 self.context.storyView.removeFromSuperview()
@@ -271,14 +271,14 @@ class StoryZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
                 containerView.insertSubview(backgroundView, aboveSubview: toVC.view)
 
                 UIView.animateKeyframes(withDuration: totalDuration, delay: 0) {
-                    animateChromeFade()
-                    animatePresentation(
-                        delay: presentationDelay,
+                    self.animateChromeFade()
+                    self.animatePresentation(
+                        delay: self.presentationDelay,
                         endFrame: getCenterCroppedDismissedFrame(),
                         storyViewEndSize: storyViewDismissedSize,
-                        storyCardLayout: storyCardLayout,
+                        storyCardLayout: self.storyCardLayout,
                     )
-                    animateThumbnailFade(delay: presentationDuration + crossFadeDuration)
+                    self.animateThumbnailFade(delay: self.presentationDuration + self.crossFadeDuration)
                 } completion: { _ in
                     self.storyViewContainer.removeFromSuperview()
                     self.context.storyView.removeFromSuperview()
@@ -305,8 +305,8 @@ class StoryZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
             withRelativeStartTime: delay / totalDuration,
             relativeDuration: duration / totalDuration,
         ) {
-            storyViewContainer.alpha = context.isPresenting ? 1 : 0
-            context.thumbnailView.alpha = context.isPresenting ? 0 : 1
+            self.storyViewContainer.alpha = self.context.isPresenting ? 1 : 0
+            self.context.thumbnailView.alpha = self.context.isPresenting ? 0 : 1
         }
     }
 
@@ -321,26 +321,26 @@ class StoryZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
             withRelativeStartTime: delay / totalDuration,
             relativeDuration: presentationDuration / totalDuration,
         ) {
-            if let storyView = context.storyView as? TextAttachmentThumbnailView {
-                storyView.renderSize = context.isPresenting ? endFrame.size : TextAttachmentThumbnailView.defaultRenderSize
+            if let storyView = self.context.storyView as? TextAttachmentThumbnailView {
+                storyView.renderSize = self.context.isPresenting ? endFrame.size : TextAttachmentThumbnailView.defaultRenderSize
             }
-            if context.isPresenting {
-                if #available(iOS 26, *), let containerView = storyViewContainer.superview {
-                    storyViewContainer.cornerConfiguration = storyCardLayout.cornerConfigurationBasedOn(view: containerView)
+            if self.context.isPresenting {
+                if #available(iOS 26, *), let containerView = self.storyViewContainer.superview {
+                    self.storyViewContainer.cornerConfiguration = storyCardLayout.cornerConfigurationBasedOn(view: containerView)
                 } else {
-                    storyViewContainer.layer.cornerRadius = storyCardLayout.cornerRadius()
+                    self.storyViewContainer.layer.cornerRadius = storyCardLayout.cornerRadius()
                 }
             } else {
                 if #available(iOS 26, *) {
-                    storyViewContainer.cornerConfiguration = Self.storyThumbnailCornerConfiguration
+                    self.storyViewContainer.cornerConfiguration = Self.storyThumbnailCornerConfiguration
                 } else {
-                    storyViewContainer.layer.cornerRadius = Self.storyThumbnailCornerRadius
+                    self.storyViewContainer.layer.cornerRadius = Self.storyThumbnailCornerRadius
                 }
             }
-            storyViewContainer.frame = endFrame
-            context.storyView.frame = storyViewContainer.bounds.centerCropping(fullSize: storyViewEndSize)
-            context.storyView.layoutIfNeeded()
-            backgroundView.alpha = context.isPresenting ? 1 : 0
+            self.storyViewContainer.frame = endFrame
+            self.context.storyView.frame = self.storyViewContainer.bounds.centerCropping(fullSize: storyViewEndSize)
+            self.context.storyView.layoutIfNeeded()
+            self.backgroundView.alpha = self.context.isPresenting ? 1 : 0
         }
     }
 
@@ -350,7 +350,7 @@ class StoryZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
             withRelativeStartTime: delay / totalDuration,
             relativeDuration: crossFadeDuration / totalDuration,
         ) {
-            context.pageViewController.view.alpha = context.isPresenting ? 1 : 0
+            self.context.pageViewController.view.alpha = self.context.isPresenting ? 1 : 0
         }
     }
 }

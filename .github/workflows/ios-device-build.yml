@@ -11,6 +11,10 @@ on:
           - '27.2'
           - '27.1'
           - '26.6'
+      fast_preview:
+        description: Use incremental Swift compilation without release optimization for testing
+        type: boolean
+        default: true
       clean_build:
         description: Build without restoring Xcode or SwiftPM caches
         type: boolean
@@ -50,7 +54,7 @@ jobs:
         if: ${{ !inputs.clean_build }}
         uses: irgaly/xcode-cache@4141f139f00e335c6e1031fb93e667181f86146f # v1.9.2
         env:
-          CACHE_PREFIX: ios-device-release-v1-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('.github/workflows/ios-device-build.yml', 'Signal.xcodeproj/project.pbxproj', 'Signal.xcworkspace/contents.xcworkspacedata', 'Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Config/**/*.xcconfig', 'BinaryDependencies/**/Package.swift') }}
+          CACHE_PREFIX: ios-device-v2-${{ inputs.fast_preview }}-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('.github/workflows/ios-device-build.yml', 'Signal.xcodeproj/project.pbxproj', 'Signal.xcworkspace/contents.xcworkspacedata', 'Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Config/**/*.xcconfig', 'BinaryDependencies/**/Package.swift') }}
         with:
           key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}
           restore-keys: ${{ env.CACHE_PREFIX }}-
@@ -77,12 +81,10 @@ jobs:
         if: ${{ !inputs.clean_build && steps.warm.outputs.ready != 'true' }}
         uses: actions/cache/restore@v5
         with:
-          path: |
-            ${{ runner.temp }}/SignalDerivedData
-            ${{ runner.temp }}/SignalSourcePackages
-          key: partial-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Signal.xcodeproj/project.pbxproj') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/PreviewSnapshot
+          key: partial-v2-${{ inputs.fast_preview }}-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Signal.xcodeproj/project.pbxproj') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            partial-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Signal.xcodeproj/project.pbxproj') }}-
+            partial-v2-${{ inputs.fast_preview }}-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Signal.xcodeproj/project.pbxproj') }}-
 
       - name: Build and package Whispelo for iPhone
         id: compile
@@ -90,7 +92,23 @@ jobs:
         run: |
           set -euo pipefail
           derived_data="$RUNNER_TEMP/SignalDerivedData"
+          snapshot="$RUNNER_TEMP/PreviewSnapshot"
+          if [[ -d "$snapshot/SignalDerivedData" ]]; then
+            # Restore the frozen files only where the regular cache missed.
+            for folder in SignalDerivedData SignalSourcePackages; do
+              if [[ ! -e "$RUNNER_TEMP/$folder" && -d "$snapshot/$folder" ]]; then
+                mv "$snapshot/$folder" "$RUNNER_TEMP/$folder"
+              fi
+            done
+          fi
+          settings=(COMPILER_INDEX_STORE_ENABLE=NO)
+          if [[ "${{ inputs.fast_preview }}" == true ]]; then
+            settings+=(SWIFT_COMPILATION_MODE=incremental SWIFT_OPTIMIZATION_LEVEL=-Onone DEBUG_INFORMATION_FORMAT=dwarf)
+            # Keep Release assertion behavior in the app even with optimization off.
+            echo 'OTHER_SWIFT_FLAGS = $(inherited) -Xfrontend -assert-config -Xfrontend Release' >> Config/User-Release.xcconfig
+          fi
           xcodebuild \
+            "${settings[@]}" \
             -workspace Signal.xcworkspace \
             -scheme Signal \
             -configuration 'App Store Release' \
@@ -120,15 +138,29 @@ jobs:
           echo "[Source for this IPA]($source)" >> "$GITHUB_STEP_SUMMARY"
           unzip -tq "$package/Whispelo-preview.ipa"
 
-      - name: Preserve partial build when no successful cache exists
+      - name: Freeze partial build before compression
+        id: snapshot
         if: ${{ failure() && steps.compile.outcome == 'failure' && !inputs.clean_build && steps.warm.outputs.ready != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Asset compilation can outlive xcodebuild. Clone the tree on APFS
+          # so tar never reads files while actool is still writing them.
+          snapshot="$RUNNER_TEMP/PreviewSnapshot"
+          mkdir -p "$snapshot"
+          for folder in SignalDerivedData SignalSourcePackages; do
+            if [[ -d "$RUNNER_TEMP/$folder" && ! -e "$snapshot/$folder" ]]; then
+              cp -cR "$RUNNER_TEMP/$folder" "$snapshot/"
+            fi
+          done
+
+      - name: Preserve partial build when no successful cache exists
+        if: ${{ failure() && steps.snapshot.outcome == 'success' }}
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
-          path: |
-            ${{ runner.temp }}/SignalDerivedData
-            ${{ runner.temp }}/SignalSourcePackages
-          key: partial-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Signal.xcodeproj/project.pbxproj') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/PreviewSnapshot
+          key: partial-v2-${{ inputs.fast_preview }}-${{ runner.arch }}-${{ steps.xcode.outputs.signature }}-${{ hashFiles('Signal.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Signal.xcodeproj/project.pbxproj') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save preview and source reference
         uses: actions/upload-artifact@v6
