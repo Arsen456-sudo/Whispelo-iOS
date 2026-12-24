@@ -10,6 +10,7 @@ on:
         options:
           - '27.2'
           - '27.1'
+          - '26.6'
       clean_build:
         description: Build without restoring Xcode or SwiftPM caches
         type: boolean
@@ -21,7 +22,7 @@ permissions:
 jobs:
   build:
     if: github.repository == 'Arsen456-sudo/Whispelo-iOS' && github.ref == 'refs/heads/main'
-    runs-on: xcode-27
+    runs-on: ${{ inputs.xcode_version == '26.6' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode_version }}.app/Contents/Developer

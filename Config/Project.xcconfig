@@ -8,5 +8,9 @@ GCC_TREAT_WARNINGS_AS_ERRORS = YES
 MTL_TREAT_WARNINGS_AS_ERRORS = YES
 OTHER_SWIFT_FLAGS = $(inherited) -warnings-as-errors
 
+// The fallback runner uses the iOS 26 SDK.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos26*] = $(inherited) WHISPELO_SDK26
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator26*] = $(inherited) WHISPELO_SDK26
+
 // User-specific overrides
 #include? "User.xcconfig"

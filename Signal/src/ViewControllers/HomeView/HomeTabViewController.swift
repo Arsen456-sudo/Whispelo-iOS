@@ -137,9 +137,11 @@ extension HomeTabViewController {
             }
             item = .button(image: legacyImage.withRenderingMode(.alwaysOriginal), action: showProfile)
         }
+        #if !WHISPELO_SDK26
         if #available(iOS 27.1, *) {
             item.axisBehavior = .verticalPreferred
         }
+        #endif
         item.accessibilityLabel = OWSLocalizedString("PROFILE_VIEW_TITLE", comment: "Title for the profile view.")
         return item
     }

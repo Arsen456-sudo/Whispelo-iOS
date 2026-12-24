@@ -314,9 +314,11 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
         let newTabs = Tabs.allCases
         if #available(iOS 18, *) {
             self.tabs = newTabs.map(uiTab(for:)) + [searchTab]
+            #if !WHISPELO_SDK26
             if #available(iOS 27, *) {
                 prominentTabIdentifier = searchTab.identifier
             }
+            #endif
         } else {
             initializeCustomTabBar(tabs: newTabs)
         }
@@ -1508,9 +1510,11 @@ class HomeTabSplitViewController: UISplitViewController, UISplitViewControllerDe
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
 
+        #if !WHISPELO_SDK26
         if #available(iOS 27.1, *) {
             isPartiallyFolded = !view.reservedRegions(kind: .division).isEmpty
         }
+        #endif
     }
 
     // MARK: - Fold
