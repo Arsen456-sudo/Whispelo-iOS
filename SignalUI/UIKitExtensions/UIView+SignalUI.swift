@@ -306,15 +306,16 @@ public extension UIView {
     }
 
     @available(iOS 26, *)
-    internal func useSoftTopScrollEdgeEffects() {
-        // Cell contents cannot own the screen's top edge. Avoid visiting every
+    internal func useSoftScrollEdgeEffects() {
+        // Cell contents cannot own the screen's scroll edges. Avoid visiting every
         // label, image and message attachment on each navigation layout pass.
         if self is UITableViewCell || self is UICollectionViewCell { return }
-        if let effect = (self as? UIScrollView)?.topEdgeEffect, effect.style == .automatic {
-            effect.style = .soft
+        if let scroll = self as? UIScrollView {
+            if scroll.topEdgeEffect.style == .automatic { scroll.topEdgeEffect.style = .soft }
+            if scroll.bottomEdgeEffect.style != .soft { scroll.bottomEdgeEffect.style = .soft }
         }
         for child in subviews {
-            child.useSoftTopScrollEdgeEffects()
+            child.useSoftScrollEdgeEffects()
         }
     }
 

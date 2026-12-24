@@ -28,6 +28,7 @@ final class ProfilePhotoHeaderView: UIView {
     private var measuredIdentitySize = CGSize.zero
     private weak var nameAnchor: UIView?
     private var photoHeight: CGFloat = 0
+    private var identityTop: CGFloat = 0
     private var loadedThreadPhoto = false
     private var threadPhotoData: Data?
     private var isPinned = false
@@ -99,6 +100,12 @@ final class ProfilePhotoHeaderView: UIView {
         identity?.removeFromSuperview()
         identity = content
         content.insetsLayoutMarginsFromSafeArea = false
+        content.setContentCompressionResistancePriority(.required, for: .vertical)
+        for child in (content as? UIStackView)?.arrangedSubviews ?? [] {
+            if child is UILabel || child is UIButton {
+                child.setContentCompressionResistancePriority(.required, for: .vertical)
+            }
+        }
         measuredIdentitySize = .zero
         nameAnchor = anchor ?? (content as? UIStackView)?.arrangedSubviews.first ?? content
         pinnedTitle.text = name
@@ -106,7 +113,7 @@ final class ProfilePhotoHeaderView: UIView {
         superview?.setNeedsLayout()
     }
 
-    func setLocalIdentity(name: String?, username: String?, badge: UIImage?, editPhoto: @escaping () -> Void) {
+    func setLocalIdentity(name: String?, username: String?, badge: UIImage?, selectPhoto: @escaping () -> Void, editPhoto: @escaping () -> Void) {
         let nameLabel = UILabel()
         nameLabel.font = UIFont.dynamicTypeFont(ofStandardSize: 26, weight: .semibold)
         nameLabel.adjustsFontForContentSizeCategory = true
@@ -154,7 +161,17 @@ final class ProfilePhotoHeaderView: UIView {
         config.titleAlignment = .center
         config.titleLineBreakMode = .byWordWrapping
         config.contentInsets = .init(top: 10, leading: 18, bottom: 10, trailing: 18)
-        let edit = UIButton(configuration: config, primaryAction: UIAction { _ in editPhoto() })
+        let edit = UIButton(configuration: config)
+        let gallery = UIAction(
+            title: OWSLocalizedString("SET_WALLPAPER_CHOOSE_PHOTO", comment: "Choose a photo from the library."),
+            image: UIImage(systemName: "photo.on.rectangle"),
+        ) { _ in selectPhoto() }
+        let options = UIAction(
+            title: OWSLocalizedString("AVATAR_SETTINGS_VIEW_SELECT_AN_AVATAR", comment: "Choose an avatar."),
+            image: UIImage(systemName: "person.crop.square"),
+        ) { _ in editPhoto() }
+        edit.menu = UIMenu(children: [gallery, options])
+        edit.showsMenuAsPrimaryAction = true
         edit.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(16, after: last) }
         stack.addArrangedSubview(edit)
@@ -176,13 +193,10 @@ final class ProfilePhotoHeaderView: UIView {
             measuredIdentitySize = CGSize(width: width, height: fitted.height.rounded(.up))
         }
         let contentHeight = measuredIdentitySize.height
-        let crop = ExperimentalProfileDesign.cropSize
-        let croppedHeight = min(size.width * crop.height / crop.width, size.height * 0.56)
-        // Reveal more of the existing fade area without zooming the photograph.
-        let ideal = min(croppedHeight + 26, size.height * 0.60)
-        let remaining = size.height - insets.bottom - contentHeight - 80
-        photoHeight = max(insets.top + 44, min(ideal, max(size.height * 0.32, remaining))).rounded()
-        let headerSize = CGSize(width: size.width, height: photoHeight + contentHeight)
+        // Keep the header's measured size stable throughout the scroll gesture.
+        photoHeight = min(size.width * 1.08, size.height * 0.64).rounded()
+        identityTop = photoHeight - min(44, photoHeight * 0.12)
+        let headerSize = CGSize(width: size.width, height: identityTop + contentHeight)
         let footerSize = CGSize(width: size.width, height: insets.bottom)
         UIView.performWithoutAnimation {
             if table.tableHeaderView !== self || self.frame.size != headerSize {
@@ -193,8 +207,7 @@ final class ProfilePhotoHeaderView: UIView {
                 footer.frame.size = footerSize
                 table.tableFooterView = footer
             }
-            photoButton.frame = CGRect(x: 0, y: 0, width: size.width, height: photoHeight)
-            identity.frame = CGRect(x: insets.left, y: photoHeight, width: width, height: contentHeight)
+            identity.frame = CGRect(x: insets.left, y: identityTop, width: width, height: contentHeight)
             identity.layoutIfNeeded()
         }
         updateScroll(in: owner)
@@ -204,8 +217,14 @@ final class ProfilePhotoHeaderView: UIView {
         let table = owner.tableView
         guard table.tableHeaderView === self, let nameAnchor, photoHeight > 0 else { return }
         let offset = table.contentOffset.y + table.adjustedContentInset.top
-        backdrop.reveal(height: photoHeight, offset: offset)
-        let distance = photoHeight + nameAnchor.frame.midY - offset - owner.view.safeAreaInsets.top
+        backdrop.reveal(height: photoHeight, identityTop: identityTop, offset: offset)
+        if backdrop.isCompact {
+            let frame = backdrop.photoView.frame
+            photoButton.frame = frame.offsetBy(dx: 0, dy: offset)
+        } else {
+            photoButton.frame = CGRect(x: 0, y: 0, width: table.bounds.width, height: identityTop)
+        }
+        let distance = identityTop + nameAnchor.frame.midY - offset - owner.view.safeAreaInsets.top
         let shouldPin = distance <= (isPinned ? 2 : 0)
         let progress: CGFloat = UIAccessibility.isReduceMotionEnabled
             ? (shouldPin ? 0 : 1)
@@ -232,6 +251,9 @@ private final class ProfilePhotoBackdropView: UIView {
     private var renderTask: Task<Void, Never>?
     private var revealHeight: CGFloat = 0
     private var offset: CGFloat = 0
+    private var maskLength: CGFloat = 0
+    private var identityTop: CGFloat = 0
+    private(set) var isCompact = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -275,51 +297,70 @@ private final class ProfilePhotoBackdropView: UIView {
         }
     }
 
-    func reveal(height: CGFloat, offset: CGFloat) {
-        guard height != self.revealHeight || offset != self.offset else { return }
-        if self.revealHeight != height {
-            self.revealHeight = height
-            setNeedsLayout()
-        }
+    func reveal(height: CGFloat, identityTop: CGFloat, offset: CGFloat) {
+        guard height != revealHeight || identityTop != self.identityTop || offset != self.offset else { return }
+        self.revealHeight = height
+        self.identityTop = identityTop
         self.offset = offset
-        updateMasks()
+        // Separate thresholds prevent flicker when deceleration ends at the boundary.
+        let threshold = min(104, height * 0.26)
+        let compact = offset > threshold - (isCompact ? 18 : 0)
+        let changed = compact != isCompact && !photoView.bounds.isEmpty
+        isCompact = compact
+        updateGeometry()
+        if changed, !UIAccessibility.isReduceMotionEnabled {
+            let pop = CAKeyframeAnimation(keyPath: "transform.scale")
+            pop.values = compact ? [0.84, 1.055, 1] : [1.035, 1]
+            pop.duration = compact ? 0.24 : 0.16
+            pop.calculationMode = .cubic
+            photoView.layer.add(pop, forKey: "profileSnap")
+        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        updateGeometry()
+    }
+
+    private func updateGeometry() {
         guard bounds.width > 0, revealHeight > 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        diffuse.frame = bounds
+        let pull = max(0, -offset)
+        let scale = 1 + pull / revealHeight
+        let width = bounds.width * scale
+        let drift = min(max(0, offset), revealHeight)
+        diffuse.frame = CGRect(x: (bounds.width - width) / 2, y: -drift, width: width, height: bounds.height * scale + drift)
         let surface: UIColor = traitCollection.userInterfaceStyle == .dark ? .black : .white
-        // Keep the face framed like the crop editor. Only the two feathered
-        // boundaries move, never the photo, and no blur is computed while scrolling.
-        let imageFrame = CGRect(x: 0, y: 0, width: bounds.width, height: revealHeight + 6)
-        photoView.frame = imageFrame
-        softened.frame = imageFrame
         statusFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(136, revealHeight * 0.5))
         statusFade.colors = [surface.withAlphaComponent(0.38).cgColor, surface.withAlphaComponent(0).cgColor]
-        let length = imageFrame.height
-        let feather = min(190, revealHeight * 0.48)
-        let locations = (0...7).map { index in
-            let fraction = 1 - CGFloat(index) / 7
-            return NSNumber(value: Double(1 - feather / length * fraction))
+        softened.isHidden = isCompact
+        if isCompact {
+            let diameter = min(112, bounds.width * 0.30)
+            if photoView.layer.mask != nil { photoView.layer.mask = nil }
+            photoView.layer.cornerRadius = diameter / 2
+            photoView.frame = CGRect(x: (bounds.width - diameter) / 2, y: identityTop - offset - diameter - 12,
+                                     width: diameter, height: diameter)
+            return
         }
-        clearMask.locations = locations
-        softMask.locations = locations
-        updateMasks()
-    }
-
-    private func updateMasks() {
-        let length = revealHeight + 6
-        let edge = min(length, revealHeight - offset)
-        let feather = min(190, revealHeight * 0.48)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        clearMask.frame = CGRect(x: 0, y: edge - length - feather * 0.16, width: bounds.width, height: length)
-        softMask.frame = CGRect(x: 0, y: edge - length, width: bounds.width, height: length)
-        CATransaction.commit()
+        photoView.layer.cornerRadius = 0
+        if photoView.layer.mask !== clearMask { photoView.layer.mask = clearMask }
+        let length = revealHeight + pull
+        let imageFrame = CGRect(x: (bounds.width - width) / 2, y: -max(0, offset), width: width, height: length)
+        photoView.frame = imageFrame
+        softened.frame = imageFrame
+        let feather = min(180, revealHeight * 0.44)
+        if maskLength != length {
+            maskLength = length
+            let locations = (0...7).map { index in
+                NSNumber(value: Double(1 - feather / length * (1 - CGFloat(index) / 7)))
+            }
+            clearMask.locations = locations
+            softMask.locations = locations
+        }
+        clearMask.frame = photoView.bounds.offsetBy(dx: 0, dy: -feather * 0.12)
+        softMask.frame = softened.bounds
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

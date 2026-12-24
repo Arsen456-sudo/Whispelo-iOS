@@ -106,6 +106,7 @@ class CallsListViewController: OWSViewController, HomeTabViewController, CallSer
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        defer { configureHomeBottomEdge() }
 
         view.backgroundColor = .Signal.background
 

@@ -32,6 +32,7 @@ class AppSettingsViewController: OWSTableViewController2, HomeTabViewController 
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        defer { configureHomeBottomEdge() }
 
         let profileFetcher = SSKEnvironment.shared.profileFetcherRef
         let tsAccountManager = DependenciesBridge.shared.tsAccountManager

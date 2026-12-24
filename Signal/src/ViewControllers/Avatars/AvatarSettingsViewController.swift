@@ -4,6 +4,7 @@
 //
 
 import CoreServices
+import PhotosUI
 import SignalServiceKit
 import SignalUI
 import UniformTypeIdentifiers
@@ -75,15 +76,9 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
         self.onCropSaved = onCropSaved
 
         super.init()
-
-        // We only support portrait on non-iPad devices, but if we're
-        // already in landscape we need to force the device to rotate.
-        // TODO: There might be a better spot to do this, but generally
-        // this should never be initialized unless about to be shown.
-        if !UIDevice.current.isIPad, CurrentAppContext().mainWindow?.ignoresSupportedInterfaceOrientations != true {
-            UIDevice.current.ows_setOrientation(.portrait)
-        }
     }
+
+    private var loadingPhoto = false
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
         return UIDevice.current.isIPad ? .all : .portrait
@@ -142,7 +137,7 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
     }()
 
     private var avatarImageViewSize: CGFloat {
-        min(160, CGFloat(tableViewContentWidth * 0.4).rounded(.up))
+        max(44, min(160, (tableViewContentWidth * 0.4).rounded(.up)))
     }
 
     private var avatarImageViewSizeConstraint: NSLayoutConstraint?
@@ -241,9 +236,9 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
     }
 
     private func configureAvatarsCell(_ cell: UITableViewCell) {
-        let rowWidth = tableViewContentWidth - Self.cellHInnerMargin * 2
+        let rowWidth = max(44, tableViewContentWidth - Self.cellHInnerMargin * 2)
         let avatarSpacing: CGFloat = 16
-        let minAvatarSize: CGFloat = min(66, (rowWidth - (avatarSpacing * 3)) / 4)
+        let minAvatarSize: CGFloat = max(44, min(66, (rowWidth - (avatarSpacing * 3)) / 4))
         let avatarsPerRow = max(1, Int(floor(rowWidth + avatarSpacing) / (minAvatarSize + avatarSpacing)))
         let avatarSize = max(minAvatarSize, (rowWidth - (avatarSpacing * CGFloat(avatarsPerRow - 1))) / CGFloat(avatarsPerRow))
 
@@ -356,6 +351,7 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
 
     private func updateHeaderViewLayout(forceUpdate: Bool = false) {
         let referenceWidth = tableViewContentWidth
+        guard referenceWidth.isFinite, referenceWidth > 0 else { return }
         // Update button layout only when the view size changes.
         guard referenceWidth != currentReferenceWidth || forceUpdate else { return }
         currentReferenceWidth = referenceWidth
@@ -392,8 +388,11 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
                     "AVATAR_SETTINGS_VIEW_CAMERA_BUTTON",
                     comment: "Text indicating the user can select an avatar from their camera",
                 ),
+                isEnabled: UIImagePickerController.isSourceTypeAvailable(.camera),
                 action: { [weak self] in
                     guard let self else { return }
+                    guard self.presentedViewController == nil, !self.loadingPhoto,
+                          UIImagePickerController.isSourceTypeAvailable(.camera) else { return }
                     let picker = OWSImagePickerController()
                     picker.delegate = self
                     picker.allowsEditing = false
@@ -410,10 +409,12 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
                 ),
                 action: { [weak self] in
                     guard let self else { return }
-                    let picker = OWSImagePickerController()
+                    guard !self.loadingPhoto, self.presentedViewController == nil else { return }
+                    var config = PHPickerConfiguration()
+                    config.selectionLimit = 1
+                    config.filter = .images
+                    let picker = PHPickerViewController(configuration: config)
                     picker.delegate = self
-                    picker.sourceType = .photoLibrary
-                    picker.mediaTypes = [UTType.image.identifier]
                     self.present(picker, animated: true)
                 },
             ),
@@ -508,47 +509,52 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
     }
 
     func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-        guard let originalImage = info[.originalImage] as? UIImage else {
-            return owsFailDebug("Failed to pick image")
+        let image = info[.originalImage] as? UIImage
+        picker.dismiss(animated: true) { [weak self] in
+            self?.openCrop(image?.normalized().resized(maxDimensionPixels: 3072) ?? image)
         }
+    }
 
-        dismiss(animated: true) { [weak self] in
-            guard let self else { return }
-            if self.preservesPhotoAspectRatio {
-                let crop = CropScaleImageViewController(srcImage: originalImage, rectangularCropSize: ExperimentalProfileDesign.cropSize) { [weak self] photo, surroundings in
-                    guard let self else { return }
-                    DependenciesBridge.shared.db.write { tx in
-                        _ = AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
-                            photo, in: self.context, preservesPhotoAspectRatio: true, tx: tx,
-                        )
-                    }
-                    self.dismiss(animated: true) { [onCropSaved = self.onCropSaved, avatarChangeCallback = self.avatarChangeCallback] in
-                        if let onCropSaved {
-                            onCropSaved(photo, surroundings)
-                        } else {
-                            avatarChangeCallback(photo)
-                        }
-                    }
-                }
-                self.presentFullScreen(crop, animated: true)
-                return
-            }
-            let vc = CropScaleImageViewController(srcImage: originalImage) { [weak self] croppedImage in
+    private func openCrop(_ image: UIImage?) {
+        guard viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+        guard let originalImage = image, originalImage.size.width > 0, originalImage.size.height > 0 else {
+            OWSActionSheets.showErrorAlert(message: OWSLocalizedString("CHAT_APPEARANCE_WALLPAPER_ERROR", comment: "Wallpaper snapshot failed."))
+            return
+        }
+        if self.preservesPhotoAspectRatio {
+            let crop = CropScaleImageViewController(srcImage: originalImage, rectangularCropSize: ExperimentalProfileDesign.cropSize) { [weak self] photo, surroundings in
                 guard let self else { return }
-                let imageModel = DependenciesBridge.shared.db.write { tx in
-                    AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
-                        croppedImage,
-                        in: self.context,
-                        tx: tx,
+                DependenciesBridge.shared.db.write { tx in
+                    _ = AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
+                        photo, in: self.context, preservesPhotoAspectRatio: true, tx: tx,
                     )
                 }
-                DispatchQueue.main.async {
-                    self.state = .new(imageModel)
-                    self.updateTableContents()
+                self.dismiss(animated: true) { [onCropSaved = self.onCropSaved, avatarChangeCallback = self.avatarChangeCallback] in
+                    if let onCropSaved {
+                        onCropSaved(photo, surroundings)
+                    } else {
+                        avatarChangeCallback(photo)
+                    }
                 }
             }
-            self.present(vc, animated: true)
+            self.presentFullScreen(crop, animated: true)
+            return
         }
+        let vc = CropScaleImageViewController(srcImage: originalImage) { [weak self] croppedImage in
+            guard let self else { return }
+            let imageModel = DependenciesBridge.shared.db.write { tx in
+                AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
+                    croppedImage,
+                    in: self.context,
+                    tx: tx,
+                )
+            }
+            DispatchQueue.main.async {
+                self.state = .new(imageModel)
+                self.updateTableContents()
+            }
+        }
+        self.present(vc, animated: true)
     }
 
     // MARK: - OptionViewDelegate
@@ -720,5 +726,21 @@ private class OptionView: UIView {
         self.model = model
         self.isSelected = isSelected
         imageView.image = image
+    }
+}
+
+extension AvatarSettingsViewController: PHPickerViewControllerDelegate {
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true) { [weak self] in
+            guard let self, let provider = results.first?.itemProvider else { return }
+            self.loadingPhoto = true
+            self.headerButtonStack.isUserInteractionEnabled = false
+            PickedPhotoLoader.loadPreview(provider) { [weak self] image in
+                guard let self else { return }
+                self.loadingPhoto = false
+                self.headerButtonStack.isUserInteractionEnabled = true
+                self.openCrop(image)
+            }
+        }
     }
 }

@@ -161,7 +161,7 @@ open class OWSViewController: UIViewController {
         super.viewDidLayoutSubviews()
 
         if #available(iOS 26, *) {
-            view.useSoftTopScrollEdgeEffects()
+            view.useSoftScrollEdgeEffects()
         }
     }
 

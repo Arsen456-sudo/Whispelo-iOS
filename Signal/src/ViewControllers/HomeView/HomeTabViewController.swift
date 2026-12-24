@@ -48,6 +48,13 @@ protocol HomeTabViewController: UIViewController {
 
 extension HomeTabViewController {
 
+    func configureHomeBottomEdge() {
+        if #available(iOS 26, *) {
+            setContentScrollView(tableView, for: .bottom)
+            tableView.bottomEdgeEffect.style = .soft
+        }
+    }
+
     var homeTabBarController: HomeTabBarController? {
         tabBarController as? HomeTabBarController
     }

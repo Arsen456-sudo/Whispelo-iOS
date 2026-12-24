@@ -166,6 +166,13 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             ])
 
             standalonePage.didMove(toParent: self)
+            if #available(iOS 26, *), let scroll = standalonePage.scrollView {
+                scroll.bottomEdgeEffect.style = .soft
+                let interaction = UIScrollEdgeElementContainerInteraction()
+                interaction.edge = .bottom
+                interaction.scrollView = scroll
+                blurButton.addInteraction(interaction)
+            }
             blurButton.isEnabled = false
             standalonePage.onBlurReady = { [weak self] in self?.blurButton.isEnabled = true }
             blurButton.isHidden = false
@@ -390,7 +397,7 @@ private class WallpaperPage: UIViewController, UIScrollViewDelegate {
     private var wallpaperView: WallpaperView?
     private var wallpaperPreviewView: UIView?
 
-    private var scrollView: UIScrollView?
+    fileprivate private(set) var scrollView: UIScrollView?
     private var previousReferenceSize: CGSize = .zero
 
     override func loadView() {

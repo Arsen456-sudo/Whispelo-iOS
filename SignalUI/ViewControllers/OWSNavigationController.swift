@@ -130,7 +130,7 @@ open class OWSNavigationController: UINavigationController {
         super.viewDidLayoutSubviews()
 
         if #available(iOS 26, *), let topViewController, !(topViewController is OWSViewController) {
-            topViewController.viewIfLoaded?.useSoftTopScrollEdgeEffects()
+            topViewController.viewIfLoaded?.useSoftScrollEdgeEffects()
         }
     }
 

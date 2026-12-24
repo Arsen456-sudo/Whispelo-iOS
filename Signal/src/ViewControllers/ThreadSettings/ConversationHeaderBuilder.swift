@@ -396,6 +396,22 @@ struct ConversationHeaderBuilder {
         }
 
         guard !buttons.isEmpty else { return }
+        if options.contains(.usesPhotoCover) {
+            subviews.append(.spacer(withHeight: 12))
+            let available = max(0, delegate.tableViewController.tableViewContentWidth)
+            let columns = available > 0 && available < CGFloat(buttons.count) * 64 - 8
+                ? (buttons.count + 1) / 2 : buttons.count
+            for index in stride(from: 0, to: buttons.count, by: columns) {
+                if index > 0 { subviews.append(.spacer(withHeight: 12)) }
+                let row = UIStackView(arrangedSubviews: Array(buttons.dropFirst(index).prefix(columns)))
+                row.alignment = .top
+                row.distribution = .fillEqually
+                row.spacing = 8
+                row.accessibilityIdentifier = "profileActions"
+                subviews.append(row)
+            }
+            return
+        }
         let minimumButtonWidth = buttons.reduce(CGFloat(0), { width, button in
             guard let button = button as? SettingsHeaderButton else { return width }
             return max(button.minimumWidth, width)
@@ -745,6 +761,9 @@ struct ConversationHeaderBuilder {
         stackView.isLayoutMarginsRelativeArrangement = true
         if options.contains(.usesPhotoCover) {
             stackView.directionalLayoutMargins = .init(top: 0, leading: 16, bottom: 0, trailing: 16)
+            for row in stackView.arrangedSubviews where row.accessibilityIdentifier == "profileActions" {
+                row.widthAnchor.constraint(equalTo: stackView.layoutMarginsGuide.widthAnchor).isActive = true
+            }
         } else {
             stackView.directionalLayoutMargins = .init(top: 0, leading: 0, bottom: 24, trailing: 0)
         }

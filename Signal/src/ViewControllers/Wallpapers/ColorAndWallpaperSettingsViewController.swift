@@ -29,12 +29,12 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
 
     var showsAllWallpapers: Bool { false }
 
-    private let scroll = UIScrollView()
+    let scroll = UIScrollView()
     let sections = UIStackView()
     private let grid = UIStackView()
     private let colorStrip = UIScrollView()
     private let colorRow = UIStackView()
-    private var swatches: [(ChatColorSetting, UIButton)] = []
+    private var swatches: [(ChatColorSetting, ChatColorTile)] = []
     private var customChoices: [ChatColorSetting] = []
     private var pendingColorReveal: UIButton?
     private var isDimmed = false
@@ -90,7 +90,7 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
             }
         }
         sections.addArrangedSubview(grid)
-        sections.setCustomSpacing(20, after: grid)
+        sections.setCustomSpacing(24, after: grid)
         if !showsAllWallpapers {
             let color = OWSLocalizedString("CHAT_TOOL_COLOR", comment: "Chat color menu.")
             addHeading(color, symbol: "slider.horizontal.3") { [weak self] in self?.showColors() }
@@ -109,7 +109,7 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
 
     func addHeading(_ text: String, symbol: String? = nil, link: String? = nil, action: (() -> Void)? = nil) {
         let label = UILabel()
-        label.font = .preferredFont(forTextStyle: .headline)
+        label.font = .preferredFont(forTextStyle: .title3).semibold()
         label.adjustsFontForContentSizeCategory = true
         label.text = text
         label.textColor = .Signal.label
@@ -120,33 +120,51 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         row.spacing = 8
         if let action {
             let button = UIButton(type: .system)
+            var config = UIButton.Configuration.tinted()
+            config.cornerStyle = .capsule
+            config.baseBackgroundColor = .secondaryLabel
+            config.baseForegroundColor = .label
+            config.imagePadding = 4
+            config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
             if let link {
-                button.setTitle(link, for: .normal)
-                button.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
-                button.titleLabel?.adjustsFontForContentSizeCategory = true
-                button.titleLabel?.numberOfLines = 0
-                button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+                config.title = link
+                config.image = UIImage(systemName: "chevron.forward")
+                config.imagePlacement = .trailing
+                config.contentInsets = .init(top: 6, leading: 12, bottom: 6, trailing: 12)
+                config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
+                    var result = input
+                    result.font = .preferredFont(forTextStyle: .subheadline)
+                    return result
+                }
             } else if let symbol {
-                button.setImage(UIImage(systemName: symbol), for: .normal)
+                config.image = UIImage(systemName: symbol)
+                config.contentInsets = .zero
                 button.accessibilityLabel = text
-                button.autoSetDimensions(to: CGSize(square: 44))
+                button.widthAnchor.constraint(equalToConstant: 44).isActive = true
             }
+            button.configuration = config
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
             row.addArrangedSubview(button)
             if link != nil { button.widthAnchor.constraint(lessThanOrEqualTo: row.widthAnchor, multiplier: 0.56).isActive = true }
         }
         sections.addArrangedSubview(row)
-        if action != nil { sections.setCustomSpacing(4, after: row) }
+        sections.setCustomSpacing(12, after: row)
     }
 
     private func configureColors() {
         colorStrip.showsHorizontalScrollIndicator = false
         colorStrip.scrollsToTop = false
         colorStrip.contentInsetAdjustmentBehavior = .never
-        colorStrip.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        colorStrip.backgroundColor = .Signal.secondaryGroupedBackground
+        colorStrip.layer.cornerCurve = .continuous
+        colorStrip.layer.cornerRadius = 20
+        colorStrip.isDirectionalLockEnabled = true
+        colorStrip.contentInset = UIEdgeInsets(hMargin: 12, vMargin: 0)
+        colorStrip.heightAnchor.constraint(equalToConstant: 76).isActive = true
         sections.addArrangedSubview(colorStrip)
         sections.setCustomSpacing(24, after: colorStrip)
+        colorRow.alignment = .center
         colorRow.spacing = 8
         colorRow.translatesAutoresizingMaskIntoConstraints = false
         colorStrip.addSubview(colorRow)
@@ -168,20 +186,33 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         choices.append(contentsOf: custom)
         choices.append(contentsOf: PaletteChatColor.allCases.map { ChatColorSetting.builtIn($0) })
         for choice in choices {
-            let button = UIButton(type: .custom)
-            button.widthAnchor.constraint(equalToConstant: 48).isActive = true
-            button.layer.cornerRadius = 24
+            let button = ChatColorTile(frame: .zero)
+            button.autoSetDimensions(to: CGSize(width: 60, height: 52))
+            button.layer.cornerCurve = .continuous
+            button.layer.cornerRadius = 16
             button.layer.borderColor = UIColor.systemBlue.resolvedColor(with: traitCollection).cgColor
             if let setting = choice.constantColor {
-                let swatch = ColorOrGradientSwatchView(setting: setting, shapeMode: .circle)
+                let tile = UIView()
+                tile.clipsToBounds = true
+                tile.layer.cornerRadius = 12
+                tile.layer.cornerCurve = .continuous
+                tile.isUserInteractionEnabled = false
+                button.addSubview(tile)
+                tile.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(hMargin: 4, vMargin: 4))
+                let swatch = ColorOrGradientSwatchView(setting: setting, shapeMode: .rectangle)
                 swatch.isUserInteractionEnabled = false
                 swatch.isAccessibilityElement = false
-                button.addSubview(swatch)
-                swatch.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(hMargin: 5, vMargin: 5))
+                tile.addSubview(swatch)
+                swatch.autoPinEdgesToSuperviewEdges()
+                let mark = button.selectionMark
+                mark.preferredSymbolConfiguration = UIImage.SymbolConfiguration(paletteColors: [.black, .white])
+                mark.isUserInteractionEnabled = false
+                button.addSubview(mark)
+                mark.autoCenterInSuperview()
                 button.accessibilityLabel = setting.asValue.asChatUIElementTintColor().accessibilityName
             } else {
                 button.setImage(UIImage(systemName: "wand.and.stars"), for: .normal)
-                button.backgroundColor = .Signal.secondaryGroupedBackground
+                button.backgroundColor = .Signal.groupedBackground
                 button.accessibilityLabel = OWSLocalizedString("CHAT_MENU_AUTO", comment: "Automatic chat color.")
             }
             button.addAction(UIAction { [weak self] _ in
@@ -306,6 +337,7 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
             if setting == choice && (changed || choice != previous) { pendingColorReveal = button }
             button.layer.borderColor = UIColor.systemBlue.resolvedColor(with: traitCollection).cgColor
             button.layer.borderWidth = choice == setting ? 2 : 0
+            button.selectionMark.isHidden = choice != setting
             button.accessibilityTraits = choice == setting ? [.button, .selected] : .button
         }
     }
@@ -532,8 +564,13 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
     }
 }
 
+private final class ChatColorTile: UIButton {
+    let selectionMark = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+}
+
 class AppearanceChoiceButton: UIButton {
     private let mark = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+    private let insetRing = CALayer()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -541,6 +578,15 @@ class AppearanceChoiceButton: UIButton {
         clipsToBounds = true
         layer.cornerRadius = 16
         layer.cornerCurve = .continuous
+        insetRing.cornerCurve = .continuous
+        insetRing.cornerRadius = 14
+        insetRing.borderWidth = 2
+        insetRing.zPosition = 1
+        layer.addSublayer(insetRing)
+        mark.layer.zPosition = 2
+        mark.backgroundColor = .white
+        mark.layer.cornerRadius = 10
+        mark.clipsToBounds = true
         mark.preferredSymbolConfiguration = UIImage.SymbolConfiguration(paletteColors: [.white, .systemBlue])
         mark.contentMode = .scaleAspectFit
         mark.isAccessibilityElement = false
@@ -560,7 +606,14 @@ class AppearanceChoiceButton: UIButton {
         layer.borderWidth = isSelected ? 2 : (traitCollection.accessibilityContrast == .high ? 1 : 0.5)
         layer.borderColor = (isSelected ? UIColor.systemBlue : UIColor.separator).resolvedColor(with: traitCollection).cgColor
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        mark.frame = CGRect(x: rtl ? 6 : bounds.width - 26, y: 6, width: 20, height: 20)
+        mark.frame = CGRect(x: rtl ? 8 : bounds.width - 28, y: 8, width: 20, height: 20)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let contrast = traitCollection.userInterfaceStyle == .dark ? UIColor.black : UIColor.white
+        insetRing.borderColor = contrast.withAlphaComponent(0.85).cgColor
+        insetRing.frame = bounds.insetBy(dx: 2, dy: 2)
+        insetRing.isHidden = !isSelected
+        CATransaction.commit()
         mark.isHidden = !isSelected
         bringSubviewToFront(mark)
     }
@@ -599,7 +652,7 @@ final class ChatStyleCard: AppearanceChoiceButton {
         super.init(frame: .zero)
         isSelected = selected
         backgroundColor = .Signal.background
-        heightAnchor.constraint(equalTo: widthAnchor, multiplier: 0.92).isActive = true
+        heightAnchor.constraint(equalTo: widthAnchor, multiplier: 1.34).isActive = true
         if let background = builder?.build().asPreviewView() {
             background.isUserInteractionEnabled = false
             addSubview(background)
@@ -628,7 +681,7 @@ final class ChatStyleCard: AppearanceChoiceButton {
         // Scale a 390 pt chat using the conversation gutter and grouped corner radii.
         let scale = bounds.width / 390
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let top = (bounds.height - 172 * scale) / 2
+        let top = (bounds.height - 172 * scale) * 0.58
         func place(_ bubble: UIView, width: CGFloat, height: CGFloat, y: CGFloat, incoming: Bool) {
             let x = incoming != rtl ? 16 : 390 - 16 - width
             bubble.frame = CGRect(x: x * scale, y: top + y * scale, width: width * scale, height: height * scale)

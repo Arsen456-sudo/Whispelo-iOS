@@ -14,6 +14,86 @@ final class HomeTabIconAnimator: NSObject {
         let updateImage: (UIImage) -> Void
     }
 
+    private let animatedLayers = NSHashTable<CALayer>.weakObjects()
+    private static let motionKey = "whispelo.tab.motion"
+
+    // Only transform the artwork. Replacing UITab.image during selection
+    // causes UIKit to lay out the Liquid Glass indicator again.
+    func animateArtwork(_ image: UIImage?, tab: HomeTabBarController.Tabs?, in bar: UITabBar) {
+        stop()
+        guard !UIAccessibility.isReduceMotionEnabled, let image, !bar.isHidden else { return }
+        var matches = [UIImageView]()
+        var labeled = [UIImageView]()
+        let title = tab?.title
+        func visit(_ view: UIView) {
+            if let icon = view as? UIImageView, let displayed = icon.image,
+               displayed.isEqual(image) || (image.cgImage != nil && displayed.cgImage === image.cgImage)
+                || (image.imageAsset != nil && displayed.imageAsset === image.imageAsset) {
+                matches.append(icon)
+            }
+            // UIKit can rasterize the selected template into a different image.
+            // In that case accept only artwork within the matching tab control.
+            if let title, let control = view as? UIControl, control.accessibilityLabel == title {
+                func findArtwork(_ node: UIView) {
+                    if let icon = node as? UIImageView, icon.image != nil,
+                       (16...36).contains(icon.bounds.width), (16...36).contains(icon.bounds.height) {
+                        labeled.append(icon)
+                    }
+                    for child in node.subviews { findArtwork(child) }
+                }
+                findArtwork(control)
+            }
+            for child in view.subviews { visit(child) }
+        }
+        visit(bar)
+        if matches.isEmpty { matches = labeled }
+        let rotations: [Double]
+        let lifts: [Double]
+        let scales: [Double]
+        switch tab {
+        case .chatList:
+            rotations = [0, -0.06, 0.075, -0.025, 0.012, 0]
+            lifts = [0, 1, -3.5, 0.8, -0.45, 0]
+            scales = [1, 0.92, 1.12, 0.98, 1.02, 1]
+        case .contacts:
+            rotations = [0, 0, 0, 0, 0, 0]
+            lifts = [0, 0.8, -2, 0.6, -0.4, 0]
+            scales = [1, 0.90, 1.13, 0.96, 1.025, 1]
+        case .calls:
+            rotations = [0, -0.17, 0.21, -0.13, 0.07, 0]
+            lifts = [0, -1, -2, -1.4, -0.5, 0]
+            scales = [1, 1.03, 1.08, 1.05, 1.02, 1]
+        case .settings:
+            rotations = [0, -0.09, 0.55, 0.20, -0.055, 0]
+            lifts = [0, 0, 0, 0, 0, 0]
+            scales = [1, 0.92, 1.06, 1.03, 1, 1]
+        case nil:
+            rotations = [0, 0, -0.08, 0.035, 0, 0]
+            lifts = [0, 0, -1, 0, 0, 0]
+            scales = [1, 0.92, 1.14, 0.99, 1.02, 1]
+        }
+        func motion(_ key: String, _ values: [Double], additive: Bool) -> CAKeyframeAnimation {
+            let animation = CAKeyframeAnimation(keyPath: key)
+            animation.values = values.map { NSNumber(value: $0) }
+            animation.keyTimes = [0, 0.14, 0.38, 0.62, 0.80, 1]
+            animation.duration = 0.55
+            animation.isAdditive = additive
+            animation.calculationMode = .cubic
+            return animation
+        }
+        for icon in matches {
+            let group = CAAnimationGroup()
+            group.duration = 0.55
+            group.animations = [
+                motion("transform.rotation.z", rotations, additive: true),
+                motion("position.y", lifts, additive: true),
+                motion("transform.scale", scales, additive: false),
+            ]
+            icon.layer.add(group, forKey: Self.motionKey)
+            animatedLayers.add(icon.layer)
+        }
+    }
+
     private var animation: Animation?
     private var displayLink: CADisplayLink?
 
@@ -43,6 +123,8 @@ final class HomeTabIconAnimator: NSObject {
     }
 
     func stop() {
+        for layer in animatedLayers.allObjects { layer.removeAnimation(forKey: Self.motionKey) }
+        animatedLayers.removeAllObjects()
         displayLink?.invalidate()
         displayLink = nil
         let previousAnimation = animation

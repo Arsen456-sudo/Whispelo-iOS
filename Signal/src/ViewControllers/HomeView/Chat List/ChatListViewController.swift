@@ -40,6 +40,7 @@ class ChatListViewController: OWSViewController, HomeTabViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        defer { configureHomeBottomEdge() }
 
         view.backgroundColor = .Signal.background
         tableView.backgroundColor = .Signal.background

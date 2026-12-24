@@ -32,8 +32,8 @@ public class SettingsHeaderButton: UIView {
         let buttonImage = Theme.iconImage(icon)
         var buttonConfiguration = SettingsHeaderButton.buttonConfiguration(image: buttonImage)
         if isCircular {
-            let horizontal = max(0, (52 - buttonImage.size.width) / 2)
-            let vertical = max(0, (52 - buttonImage.size.height) / 2)
+            let horizontal = max(0, (56 - buttonImage.size.width) / 2)
+            let vertical = max(0, (56 - buttonImage.size.height) / 2)
             buttonConfiguration.contentInsets = NSDirectionalEdgeInsets(hMargin: horizontal, vMargin: vertical)
         }
         button = UIButton(configuration: buttonConfiguration)

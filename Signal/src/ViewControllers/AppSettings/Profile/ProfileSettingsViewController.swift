@@ -4,6 +4,7 @@
 //
 
 import CryptoKit
+import PhotosUI
 import LibSignalClient
 import SignalServiceKit
 import SignalUI
@@ -67,6 +68,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
     private let isStandalone: Bool
     private let usesPhotoCover: Bool
     private lazy var profileCover = ProfilePhotoHeaderView()
+    private var pickingCover = false
     private var didLoadProfileCover = false
     private var coverAvatarData: Data?
     private var coverBackdropData: Data?
@@ -334,6 +336,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
     }
 
     func presentAvatarSettingsView() {
+        guard presentedViewController == nil, viewIfLoaded?.window != nil else { return }
         let currentAvatarImage: UIImage? = {
             guard let avatarData = (usesPhotoCover ? profileValues.coverPhotoData.currentValue : nil)
                 ?? profileValues.avatarData.currentValue else { return nil }
@@ -345,12 +348,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
             currentAvatarImage: currentAvatarImage,
             preservesPhotoAspectRatio: usesPhotoCover,
             onCropSaved: { [weak self] image, surroundings in
-                guard let self else { return }
-                self.setAvatarImage(image, surroundings: surroundings)
-                if self.profileValues.avatarData.hasUnsavedChanges || self.profileValues.coverPhotoData.hasUnsavedChanges
-                    || self.profileValues.coverBackdropData.hasUnsavedChanges {
-                    self.updateProfile(onlyAvatar: true)
-                }
+                self?.saveCover(image, surroundings: surroundings)
             },
         ) { [weak self] newAvatarImage in
             self?.setAvatarImage(newAvatarImage)
@@ -902,6 +900,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
             name: fullName ?? title,
             username: localUsernameState?.username,
             badge: badgeImage,
+            selectPhoto: { [weak self] in self?.chooseCoverPhoto() },
         ) { [weak self] in
             self?.presentAvatarSettingsView()
         }
@@ -1033,5 +1032,56 @@ extension ProfileSettingsViewController: UsernameChangeDelegate {
 extension ProfileSettingsViewController: UsernameLinkScanDelegate {
     func usernameLinkScanned(_ usernameLink: Usernames.UsernameLink) {
         usernameLinkScanDelegate?.usernameLinkScanned(usernameLink)
+    }
+}
+
+extension ProfileSettingsViewController: PHPickerViewControllerDelegate {
+    private func saveCover(_ image: UIImage, surroundings: UIImage?) {
+        setAvatarImage(image, surroundings: surroundings)
+        if profileValues.avatarData.hasUnsavedChanges || profileValues.coverPhotoData.hasUnsavedChanges
+            || profileValues.coverBackdropData.hasUnsavedChanges {
+            updateProfile(onlyAvatar: true)
+        }
+    }
+
+    private func chooseCoverPhoto() {
+        guard !pickingCover, presentedViewController == nil, viewIfLoaded?.window != nil else { return }
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .images
+        configuration.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true) { [weak self] in
+            guard let self, let provider = results.first?.itemProvider else { return }
+            self.pickingCover = true
+            let spinner = UIActivityIndicatorView(style: .medium)
+            self.view.addSubview(spinner)
+            spinner.autoCenterInSuperview()
+            spinner.startAnimating()
+            PickedPhotoLoader.loadPreview(provider) { [weak self] image in
+                spinner.removeFromSuperview()
+                guard let self else { return }
+                self.pickingCover = false
+                guard self.viewIfLoaded?.window != nil, self.presentedViewController == nil else { return }
+                guard let image else {
+                    OWSActionSheets.showErrorAlert(message: OWSLocalizedString("CHAT_APPEARANCE_WALLPAPER_ERROR", comment: "Wallpaper snapshot failed."))
+                    return
+                }
+                let crop = CropScaleImageViewController(srcImage: image, rectangularCropSize: ExperimentalProfileDesign.cropSize) { [weak self] photo, surroundings in
+                    guard let self else { return }
+                    DependenciesBridge.shared.db.write { tx in
+                        _ = AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
+                            photo, in: .profile, preservesPhotoAspectRatio: true, tx: tx,
+                        )
+                    }
+                    self.saveCover(photo, surroundings: surroundings)
+                }
+                self.presentFullScreen(crop, animated: true)
+            }
+        }
     }
 }

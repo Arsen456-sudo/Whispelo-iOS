@@ -173,6 +173,7 @@ open class OWSTableViewController2: OWSViewController, OWSNavigationChildControl
 
             if #available(iOS 26, *) {
                 let interaction = UIScrollEdgeElementContainerInteraction()
+                tableView.bottomEdgeEffect.style = .soft
                 interaction.edge = .bottom
                 interaction.scrollView = tableView
                 bottomFooterView.addInteraction(interaction)

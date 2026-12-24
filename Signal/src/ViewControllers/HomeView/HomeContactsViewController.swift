@@ -17,6 +17,7 @@ final class HomeContactsViewController: ContactPickerViewController, HomeTabView
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        defer { configureHomeBottomEdge() }
         updateSettingsBarButtonItem()
         NotificationCenter.default.addObserver(
             self, selector: #selector(contactsChanged), name: .CNContactStoreDidChange, object: nil,

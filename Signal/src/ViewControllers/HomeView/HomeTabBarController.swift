@@ -1120,6 +1120,7 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
     @available(iOS 18, *)
     func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
         if tab === searchTab {
+            tabIconAnimator.animateArtwork(tab.image, tab: nil, in: tabBar)
             focusCurrentTabSearch()
             return false
         }
@@ -1130,6 +1131,9 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
             let homeTabBarController = tabBarController as? HomeTabBarController,
             let homeTabSplitViewController = homeTabBarController.selectedSplitViewController
         {
+            if let selected = Tabs.allCases.first(where: { $0.tabIdentifier == tab.identifier }) {
+                tabIconAnimator.animateArtwork(tab.image, tab: selected, in: tabBar)
+            }
             homeTabSplitViewController.scrollPrimaryViewControllerToTop(animated: true)
         }
 
@@ -1169,6 +1173,10 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
             previousTab !== selectedTab,
             let tab = Tabs.allCases.first(where: { $0.tabIdentifier == selectedTab.identifier })
         else {
+            return
+        }
+        if #available(iOS 26, *) {
+            tabIconAnimator.animateArtwork(selectedTab.image, tab: tab, in: tabBar)
             return
         }
         tabIconAnimator.play(tab, image: tab.image, scale: traitCollection.displayScale) { [weak selectedTab] image in
