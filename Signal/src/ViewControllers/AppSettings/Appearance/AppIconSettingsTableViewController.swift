@@ -196,11 +196,15 @@ final class AppIconSettingsTableViewController: OWSViewController, UIScrollViewD
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard view.bounds.size != lastSize || view.safeAreaInsets != lastInsets else { return }
-        let safe = view.safeAreaLayoutGuide.layoutFrame
+        // The parent already handles safe areas. Vertical scrolling must not
+        // recenter the horizontal carousel as the gallery passes under the bar.
+        let embedded = parent is AppearanceSettingsTableViewController
+        let insets: UIEdgeInsets = embedded ? .zero : view.safeAreaInsets
+        guard view.bounds.size != lastSize || insets != lastInsets else { return }
+        let safe = embedded ? view.bounds : view.safeAreaLayoutGuide.layoutFrame
         guard safe.width > 0, safe.height > 0 else { return }
         lastSize = view.bounds.size
-        lastInsets = view.safeAreaInsets
+        lastInsets = insets
         synchronizing = true
         defer { synchronizing = false }
 

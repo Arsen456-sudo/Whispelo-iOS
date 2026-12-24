@@ -58,7 +58,7 @@ class ThemeSettingsTableViewController: OWSTableViewController2 {
         return nameForThemeMode(Theme.getOrFetchCurrentMode())
     }
 
-    private static func nameForThemeMode(_ mode: ThemeDataStore.Appearance) -> String {
+    static func nameForThemeMode(_ mode: ThemeDataStore.Appearance) -> String {
         switch mode {
         case .dark:
             return OWSLocalizedString(

@@ -27,67 +27,146 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         )
     }
 
-    private var wallpaperViewBuilder: WallpaperViewBuilder?
-
     private enum Tool { case color, wallpaper }
 
-    private let wallpaperHost = UIView()
-    private let conversation = UIScrollView()
-    private let controls = UIStackView()
-    private let colorButton = AppearanceMenuButton(frame: .zero)
-    private let wallpaperButton = AppearanceMenuButton(frame: .zero)
-    private var messages: MockConversationView?
+    private let scroll = UIScrollView()
+    let sections = UIStackView()
+    private let grid = UIStackView()
+    private let colorStrip = UIScrollView()
+    private let colorRow = UIStackView()
+    private var swatches: [(ChatColorSetting, UIButton)] = []
+    private var customChoices: [ChatColorSetting] = []
+    private var pendingColorReveal: UIButton?
     private var isDimmed = false
-    private var previousViewport = CGSize.zero
-    private var needsBottomAlignment = true
+    private var hasWallpaper = false
+    private var savingWallpaper = false
 
     override public func viewDidLoad() {
         super.viewDidLoad()
         title = OWSLocalizedString("COLOR_AND_WALLPAPER_SETTINGS_TITLE", comment: "Title for the color & wallpaper settings view.")
         navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = .Signal.background
-        wallpaperHost.isUserInteractionEnabled = false
-        view.addSubview(wallpaperHost)
-        wallpaperHost.autoPinEdgesToSuperviewEdges()
+        view.backgroundColor = .Signal.groupedBackground
+        view.addSubview(scroll)
+        scroll.autoPinEdgesToSuperviewEdges()
+        scroll.alwaysBounceVertical = true
+        scroll.contentInsetAdjustmentBehavior = .automatic
+        setContentScrollView(scroll, for: .top)
+        if #available(iOS 26, *) { scroll.topEdgeEffect.style = .soft }
 
-        conversation.contentInsetAdjustmentBehavior = .never
-        conversation.alwaysBounceVertical = true
-        conversation.showsVerticalScrollIndicator = false
-        view.addSubview(conversation)
-        conversation.autoPinEdgesToSuperviewEdges()
-        setContentScrollView(conversation, for: .top)
-        setContentScrollView(conversation, for: .bottom)
-        configureControls()
+        sections.axis = .vertical
+        sections.spacing = 10
+        sections.translatesAutoresizingMaskIntoConstraints = false
+        let content = scroll.contentLayoutGuide
+        let safe = view.safeAreaLayoutGuide
+        let wrapper = UIView()
+        wrapper.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(wrapper)
+        wrapper.addSubview(sections)
+        let preferred = sections.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -32)
+        preferred.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            wrapper.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            wrapper.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            wrapper.topAnchor.constraint(equalTo: content.topAnchor),
+            wrapper.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            wrapper.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            sections.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: 8),
+            sections.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -28),
+            sections.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            sections.widthAnchor.constraint(lessThanOrEqualToConstant: 540),
+            sections.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -32),
+            preferred,
+        ])
+
+        grid.axis = .vertical
+        grid.spacing = 10
+        let paper = OWSLocalizedString("CHAT_TOOL_WALLPAPER", comment: "Chat wallpaper menu.")
+        addHeading(paper, symbol: "photo.on.rectangle.angled") { [weak self] in self?.showMenu(.wallpaper) }
+        sections.addArrangedSubview(grid)
+        sections.setCustomSpacing(18, after: grid)
+
+        let color = OWSLocalizedString("CHAT_TOOL_COLOR", comment: "Chat color menu.")
+        addHeading(color, symbol: "slider.horizontal.3") { [weak self] in self?.showMenu(.color) }
+        configureColors()
         refreshAppearance()
     }
 
-    private func configureControls() {
-        controls.distribution = .fillEqually
-        controls.spacing = 12
-        controls.addArrangedSubview(colorButton)
-        controls.addArrangedSubview(wallpaperButton)
-        colorButton.addAction(UIAction { [weak self] _ in self?.showMenu(.color) }, for: .primaryActionTriggered)
-        wallpaperButton.addAction(UIAction { [weak self] _ in self?.showMenu(.wallpaper) }, for: .primaryActionTriggered)
-        controls.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(controls)
-        let safe = view.safeAreaLayoutGuide
-        let fullWidth = controls.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -32)
-        fullWidth.priority = UILayoutPriority(999)
+    func addHeading(_ text: String, symbol: String? = nil, action: (() -> Void)? = nil) {
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .headline)
+        label.adjustsFontForContentSizeCategory = true
+        label.text = text
+        label.textColor = .Signal.label
+        label.numberOfLines = 0
+        label.accessibilityTraits = .header
+        let row = UIStackView(arrangedSubviews: [label])
+        row.alignment = .center
+        row.spacing = 8
+        if let symbol, let action {
+            let button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: symbol), for: .normal)
+            button.accessibilityLabel = text
+            button.autoSetDimensions(to: CGSize(square: 44))
+            button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
+            row.addArrangedSubview(button)
+        }
+        sections.addArrangedSubview(row)
+        if symbol != nil { sections.setCustomSpacing(2, after: row) }
+    }
+
+    private func configureColors() {
+        colorStrip.showsHorizontalScrollIndicator = false
+        colorStrip.scrollsToTop = false
+        colorStrip.contentInsetAdjustmentBehavior = .never
+        colorStrip.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        sections.addArrangedSubview(colorStrip)
+        sections.setCustomSpacing(24, after: colorStrip)
+        colorRow.spacing = 6
+        colorRow.translatesAutoresizingMaskIntoConstraints = false
+        colorStrip.addSubview(colorRow)
+        let content = colorStrip.contentLayoutGuide
         NSLayoutConstraint.activate([
-            controls.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
-            controls.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -10),
-            controls.heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
-            controls.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
-            controls.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -32),
-            fullWidth,
+            colorRow.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            colorRow.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            colorRow.topAnchor.constraint(equalTo: content.topAnchor),
+            colorRow.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            colorRow.heightAnchor.constraint(equalTo: colorStrip.frameLayoutGuide.heightAnchor),
         ])
-        if #available(iOS 26, *) {
-            conversation.topEdgeEffect.style = .soft
-            conversation.bottomEdgeEffect.style = .soft
-            let interaction = UIScrollEdgeElementContainerInteraction()
-            interaction.edge = .bottom
-            interaction.scrollView = conversation
-            controls.addInteraction(interaction)
+    }
+
+    private func updateColors(custom: [ChatColorSetting]) {
+        customChoices = custom
+        colorRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        swatches.removeAll()
+        var choices: [ChatColorSetting] = [.auto]
+        choices.append(contentsOf: custom)
+        choices.append(contentsOf: PaletteChatColor.allCases.map { ChatColorSetting.builtIn($0) })
+        for choice in choices {
+            let button = UIButton(type: .custom)
+            button.widthAnchor.constraint(equalToConstant: 48).isActive = true
+            button.layer.cornerRadius = 24
+            button.layer.borderColor = UIColor.systemBlue.cgColor
+            if let setting = choice.constantColor {
+                let swatch = ColorOrGradientSwatchView(setting: setting, shapeMode: .circle)
+                swatch.isUserInteractionEnabled = false
+                swatch.isAccessibilityElement = false
+                button.addSubview(swatch)
+                swatch.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(hMargin: 5, vMargin: 5))
+                button.accessibilityLabel = setting.asValue.asChatUIElementTintColor().accessibilityName
+            } else {
+                button.setImage(UIImage(systemName: "wand.and.stars"), for: .normal)
+                button.backgroundColor = .Signal.secondaryGroupedBackground
+                button.accessibilityLabel = OWSLocalizedString("CHAT_MENU_AUTO", comment: "Automatic chat color.")
+            }
+            button.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                UISelectionFeedbackGenerator().selectionChanged()
+                SSKEnvironment.shared.databaseStorageRef.asyncWrite { [thread = self.thread] tx in
+                    DependenciesBridge.shared.chatColorSettingStore.setChatColorSetting(choice, for: thread, tx: tx)
+                }
+            }, for: .primaryActionTriggered)
+            colorRow.addArrangedSubview(button)
+            swatches.append((choice, button))
         }
     }
 
@@ -115,34 +194,9 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
 
     override public func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard let messages else { return }
-        let safe = view.safeAreaInsets
-        let width = conversation.bounds.width - safe.left - safe.right
-        let bottom = view.bounds.maxY - controls.frame.minY + 16
-        let top = safe.top + 12
-        guard width > 0, conversation.bounds.height > top + bottom else { return }
-
-        // Content height is the sum of the measured conversation cells. Never
-        // constrain the message stack to the visible height of the scroll view.
-        let oldBottom = conversation.contentSize.height - conversation.bounds.height + conversation.contentInset.bottom
-        let followBottom = needsBottomAlignment || conversation.contentOffset.y >= oldBottom - 1
-        if messages.bounds.width != width { messages.bounds.size.width = width }
-        let height = messages.measuredContentHeight
-        guard height > 0 else { return }
-        let size = CGSize(width: conversation.bounds.width, height: height)
-        let insets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
-        let frame = CGRect(x: safe.left, y: 0, width: width, height: height)
-        guard needsBottomAlignment || messages.frame != frame || conversation.contentSize != size ||
-              conversation.contentInset != insets || previousViewport != conversation.bounds.size else { return }
-        previousViewport = conversation.bounds.size
-        needsBottomAlignment = false
-        messages.frame = frame
-        conversation.contentSize = size
-        conversation.contentInset = insets
-        guard !conversation.isDragging, !conversation.isDecelerating else { return }
-        let end = max(-top, height - conversation.bounds.height + bottom)
-        let offset = followBottom ? end : min(end, max(-top, conversation.contentOffset.y))
-        conversation.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+        guard let button = pendingColorReveal, colorStrip.bounds.width > 0, button.bounds.width > 0 else { return }
+        pendingColorReveal = nil
+        colorStrip.scrollRectToVisible(button.convert(button.bounds, to: colorStrip), animated: false)
     }
 
     override public func themeDidChange() {
@@ -150,102 +204,93 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         if isViewLoaded { refreshAppearance() }
     }
 
-    override public func contentSizeCategoryDidChange() {
-        super.contentSizeCategoryDidChange()
-        if isViewLoaded { refreshAppearance() }
-    }
-
     @objc
     private func appearanceChanged(_ notification: Notification) {
         guard isViewLoaded, notification.object == nil || (notification.object as? String) == thread?.uniqueId else { return }
-        refreshAppearance(reloadWallpaper: notification.name == WallpaperStore.wallpaperDidChangeNotification)
+        refreshAppearance()
     }
 
-    private func refreshAppearance(reloadWallpaper: Bool = true) {
+    private func refreshAppearance() {
         let store = DependenciesBridge.shared
-        let color = SSKEnvironment.shared.databaseStorageRef.read { tx in
-            if reloadWallpaper {
-                wallpaperViewBuilder = Wallpaper.viewBuilder(for: thread, tx: tx)
-                isDimmed = store.wallpaperStore.fetchDimInDarkModeForRendering(for: thread?.uniqueId, tx: tx)
+        let (choice, previews, custom) = SSKEnvironment.shared.databaseStorageRef.read { tx in
+            let current = store.wallpaperStore.fetchWallpaperForRendering(for: thread?.uniqueId, tx: tx)
+            hasWallpaper = current != nil
+            isDimmed = store.wallpaperStore.fetchDimInDarkModeForRendering(for: thread?.uniqueId, tx: tx)
+            var featured: [Wallpaper?] = [.ceruleanGradient, .roseGradient, .aquamarineGradient,
+                                          .bisqueGradient, .violet, .woodsmokeGradient]
+            if !featured.contains(current) { featured[0] = current }
+            let cards = featured.map { paper in
+                let color = store.chatColorSettingStore.resolvedChatColor(for: thread, previewWallpaper: paper, tx: tx)
+                let builder: WallpaperViewBuilder?
+                if paper == current {
+                    builder = Wallpaper.viewBuilder(for: thread, tx: tx)
+                } else if let paper {
+                    builder = Wallpaper.viewBuilder(for: paper, customPhoto: { nil }, shouldDimInDarkTheme: isDimmed)
+                } else {
+                    builder = nil
+                }
+                return (paper, builder, color, paper == current)
             }
-            return store.chatColorSettingStore.resolvedChatColor(for: thread, tx: tx)
-        }
-        if reloadWallpaper || messages == nil {
-            wallpaperHost.subviews.forEach { $0.removeFromSuperview() }
-            if let wallpaper = wallpaperViewBuilder?.build().asPreviewView() {
-                wallpaperHost.addSubview(wallpaper)
-                wallpaper.autoPinEdgesToSuperviewEdges()
+            let custom = store.chatColorSettingStore.fetchCustomValues(tx: tx).map {
+                ChatColorSetting.custom($0.key, $0.value)
             }
-            navigationItem.rightBarButtonItem = makeOptionsMenu()
-            messages?.removeFromSuperview()
-            let model = MockConversationView.MockModel(items: [
-                .date,
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_1", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_2", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_3", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_4", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_5", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_6", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_7", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_8", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_9", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_10", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_11", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_12", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_13", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_14", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_DEMO_WINTER_15", comment: "Sample message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_DEMO_WINTER_16", comment: "Sample message in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_PREVIEW_HELLO", comment: "First sample message in a chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_PREVIEW_REPLY", comment: "Example reply in a chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_APPEARANCE_SAMPLE_IN", comment: "Example incoming message in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_APPEARANCE_SAMPLE_OUT", comment: "Example reply in the chat preview.")),
-                .incoming(text: OWSLocalizedString("CHAT_PREVIEW_MEETING", comment: "Sample meeting place in the chat preview.")),
-                .outgoing(text: OWSLocalizedString("CHAT_PREVIEW_END", comment: "Last sample message in the chat preview.")),
-            ])
-            let preview = MockConversationView(model: model, hasWallpaper: wallpaperViewBuilder != nil,
-                                               customChatColor: color, wallpaperThreadId: thread?.uniqueId)
-            preview.delegate = self
-            preview.isUserInteractionEnabled = false
-            if messages == nil { needsBottomAlignment = true }
-            messages = preview
-            conversation.addSubview(preview)
-        } else {
-            messages?.customChatColor = color
+            return (store.chatColorSettingStore.chatColorSetting(for: thread, tx: tx), cards, custom)
         }
-        updateControls(color: color)
-        view.setNeedsLayout()
+        navigationItem.rightBarButtonItem = makeOptionsMenu()
+        grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for start in stride(from: 0, to: previews.count, by: 3) {
+            let row = UIStackView()
+            row.spacing = 10
+            row.distribution = .fillEqually
+            grid.addArrangedSubview(row)
+            for (paper, builder, color, selected) in previews.dropFirst(start).prefix(3) {
+                let card = ChatStyleCard(builder: builder, color: color, selected: selected)
+                if paper == .photo {
+                    card.accessibilityLabel = OWSLocalizedString("CHAT_MENU_PHOTO", comment: "Photo wallpaper.")
+                } else if paper == nil {
+                    card.accessibilityLabel = OWSLocalizedString("CHAT_MENU_NONE", comment: "No wallpaper.")
+                } else {
+                    card.accessibilityLabel = paper?.asColorOrGradientSetting?.asValue.asChatUIElementTintColor().accessibilityName
+                }
+                card.addAction(UIAction { [weak self] _ in
+                    guard let self else { return }
+                    if let paper, !selected {
+                        self.chooseWallpaper(paper)
+                    } else {
+                        self.showMenu(.wallpaper)
+                    }
+                }, for: .primaryActionTriggered)
+                row.addArrangedSubview(card)
+            }
+        }
+        let previous = swatches.first(where: { $0.1.accessibilityTraits.contains(.selected) })?.0
+        let changed = swatches.isEmpty || customChoices != custom ||
+            customChoices.map(\.constantColor) != custom.map(\.constantColor)
+        if changed { updateColors(custom: custom) }
+        for (setting, button) in swatches {
+            if setting == choice && (changed || choice != previous) { pendingColorReveal = button }
+            button.layer.borderWidth = choice == setting ? 2 : 0
+            button.accessibilityTraits = choice == setting ? [.button, .selected] : .button
+        }
     }
 
-    private func updateControls(color: ColorOrGradientSetting) {
-        let (choice, wallpaper) = SSKEnvironment.shared.databaseStorageRef.read { tx in
-            let store = DependenciesBridge.shared
-            return (store.chatColorSettingStore.chatColorSetting(for: thread, tx: tx),
-                    store.wallpaperStore.fetchWallpaperForRendering(for: thread?.uniqueId, tx: tx))
+    private func chooseWallpaper(_ wallpaper: Wallpaper) {
+        guard !savingWallpaper, wallpaper != .photo else { return }
+        savingWallpaper = true
+        grid.isUserInteractionEnabled = false
+        Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.savingWallpaper = false
+                self.grid.isUserInteractionEnabled = true
+            }
+            do {
+                try await DependenciesBridge.shared.wallpaperStore.setBuiltIn(wallpaper, for: self.thread)
+                UISelectionFeedbackGenerator().selectionChanged()
+            } catch {
+                OWSActionSheets.showErrorAlert(message: error.localizedDescription)
+            }
         }
-        let colorName: String
-        switch choice {
-        case .auto: colorName = OWSLocalizedString("CHAT_MENU_AUTO", comment: "Automatic chat color.")
-        case .custom: colorName = OWSLocalizedString("CUSTOM_CHAT_COLOR_SETTINGS_TITLE", comment: "Custom color.")
-        case .builtIn: colorName = color.asValue.asChatUIElementTintColor().accessibilityName
-        }
-        let paperName: String
-        if wallpaper == .photo {
-            paperName = OWSLocalizedString("CHAT_MENU_PHOTO", comment: "Photo wallpaper.")
-        } else if wallpaper != nil {
-            paperName = OWSLocalizedString("CHAT_MENU_BUILTIN", comment: "Built-in wallpaper.")
-        } else {
-            paperName = OWSLocalizedString("CHAT_MENU_NONE", comment: "No wallpaper.")
-        }
-        let swatch = ColorOrGradientSwatchView(setting: color, shapeMode: .circle)
-        colorButton.configure(
-            title: OWSLocalizedString("CHAT_TOOL_COLOR", comment: "Chat color menu."),
-            subtitle: colorName, sample: swatch, round: true,
-        )
-        wallpaperButton.configure(
-            title: OWSLocalizedString("CHAT_TOOL_WALLPAPER", comment: "Chat wallpaper menu."),
-            subtitle: paperName, sample: wallpaperViewBuilder?.build().asPreviewView(), round: false,
-        )
     }
 
     private func makeOptionsMenu() -> UIBarButtonItem {
@@ -256,7 +301,7 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
             ? OWSLocalizedString("WALLPAPER_SETTINGS_RESET_GLOBAL_WALLPAPER", comment: "Reset global wallpaper.")
             : OWSLocalizedString("WALLPAPER_SETTINGS_RESET_CONVERSATION_WALLPAPER", comment: "Reset conversation wallpaper.")
         var actions: [UIAction] = []
-        if wallpaperViewBuilder != nil {
+        if hasWallpaper {
             let dim = isDimmed
             actions.append(UIAction(
                 title: OWSLocalizedString("WALLPAPER_SETTINGS_DIM_WALLPAPER", comment: "Dim wallpaper in dark mode."),
@@ -451,81 +496,72 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
     }
 }
 
-extension ColorAndWallpaperSettingsViewController: MockConversationDelegate {
-    var mockConversationViewWidth: CGFloat { view.safeAreaLayoutGuide.layoutFrame.width }
-}
+// A thumbnail needs only the wallpaper and bubble fills. Avoid creating a
+// conversation, measuring message cells or loading a thread for a preview.
+private final class ChatStyleCard: UIButton {
+    private let incoming = UIView()
+    private let reply = UIView()
+    private let followUp = UIView()
+    private let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
 
-private final class AppearanceMenuButton: UIButton {
-    private let tile = UIView()
-    private let label = UILabel()
-    private let detail = UILabel()
-    private let arrow = UIImageView(image: UIImage(systemName: "chevron.up"))
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        var style: UIButton.Configuration
-        if #available(iOS 26, *) {
-            style = .glass()
-        } else {
-            style = .gray()
-            style.baseBackgroundColor = .secondarySystemBackground
+    init(builder: WallpaperViewBuilder?, color: ColorOrGradientSetting, selected: Bool) {
+        super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityTraits = selected ? [.button, .selected] : .button
+        clipsToBounds = true
+        backgroundColor = .Signal.secondaryGroupedBackground
+        layer.cornerRadius = 17
+        layer.cornerCurve = .continuous
+        layer.borderWidth = selected ? 2.5 : 0.5
+        layer.borderColor = (selected ? UIColor.systemBlue : UIColor.separator).cgColor
+        heightAnchor.constraint(equalTo: widthAnchor, multiplier: 0.90).isActive = true
+        if let background = builder?.build().asPreviewView() {
+            background.isUserInteractionEnabled = false
+            addSubview(background)
+            background.autoPinEdgesToSuperviewEdges()
         }
-        style.cornerStyle = .capsule
-        configuration = style
-        tile.layer.cornerCurve = .continuous
-        tile.clipsToBounds = true
-        tile.autoSetDimensions(to: .square(32))
-        tile.setContentHuggingHigh()
-        tile.setCompressionResistanceHigh()
-        label.textColor = .Signal.label
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.76
-        detail.textColor = .Signal.secondaryLabel
-        detail.lineBreakMode = .byTruncatingTail
-        let text = UIStackView(arrangedSubviews: [label, detail])
-        text.axis = .vertical
-        text.spacing = 1
-        arrow.tintColor = .Signal.secondaryLabel
-        arrow.contentMode = .scaleAspectFit
-        arrow.autoSetDimensions(to: CGSize(width: 11, height: 14))
-        let row = UIStackView(arrangedSubviews: [tile, text, arrow])
-        row.alignment = .center
-        row.spacing = 8
-        row.isUserInteractionEnabled = false
-        row.accessibilityElementsHidden = true
-        addSubview(row)
-        row.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(hMargin: 14, vMargin: 10))
+        incoming.backgroundColor = .Signal.background
+        for bubble in [incoming, reply, followUp] {
+            bubble.translatesAutoresizingMaskIntoConstraints = true
+            bubble.isUserInteractionEnabled = false
+            bubble.isAccessibilityElement = false
+            bubble.clipsToBounds = true
+            bubble.layer.cornerCurve = .continuous
+            addSubview(bubble)
+        }
+        for bubble in [reply, followUp] {
+            let fill = ColorOrGradientSwatchView(setting: color, shapeMode: .rectangle)
+            fill.isAccessibilityElement = false
+            bubble.addSubview(fill)
+            fill.autoPinEdgesToSuperviewEdges()
+        }
+        check.isHidden = !selected
+        check.preferredSymbolConfiguration = UIImage.SymbolConfiguration(paletteColors: [.white, .systemBlue])
+        check.contentMode = .scaleAspectFit
+        addSubview(check)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func layoutSubviews() {
-        let compact = bounds.width < 163
-        if arrow.isHidden != compact { arrow.isHidden = compact }
         super.layoutSubviews()
+        let w = bounds.width
+        let h = bounds.height
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func frame(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(x: (rtl ? 1 - x - width : x) * w, y: y * h, width: width * w, height: height * h)
+        }
+        incoming.frame = frame(0.10, 0.21, 0.50, 0.18)
+        reply.frame = frame(0.28, 0.46, 0.62, 0.17)
+        followUp.frame = frame(0.49, 0.67, 0.41, 0.14)
+        for bubble in [incoming, reply, followUp] {
+            bubble.layer.cornerRadius = bubble.bounds.height * 0.46
+        }
+        check.frame = frame(0.69, 0.07, 0.24, 0.26)
     }
 
-    func configure(title: String, subtitle: String, sample: UIView?, round: Bool) {
-        accessibilityLabel = title
-        accessibilityValue = subtitle
-        label.font = .dynamicTypeSubheadlineClamped.semibold()
-        detail.font = .dynamicTypeCaption1Clamped
-        label.text = title
-        detail.text = subtitle
-        tile.subviews.forEach { $0.removeFromSuperview() }
-        tile.backgroundColor = .Signal.primaryFill
-        tile.layer.cornerRadius = round ? 16 : 9
-        if let sample {
-            sample.setCompressionResistanceLow()
-            sample.setContentHuggingLow()
-            tile.addSubview(sample)
-            sample.autoPinEdgesToSuperviewEdges()
-        } else {
-            let symbol = UIImageView(image: UIImage(systemName: "photo"))
-            symbol.contentMode = .scaleAspectFit
-            symbol.tintColor = .Signal.label
-            tile.addSubview(symbol)
-            symbol.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(hMargin: 5, vMargin: 5))
-        }
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.72 : 1 }
     }
 }
