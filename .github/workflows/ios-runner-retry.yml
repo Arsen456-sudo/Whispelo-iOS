@@ -1,0 +1,114 @@
+name: Retry unavailable iOS runner
+
+on:
+  workflow_run:
+    workflows: ["Whispelo iOS preview"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.repository == 'Arsen456-sudo/Whispelo-iOS' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: write
+      checks: read
+    concurrency:
+      group: ios-retry-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    steps:
+      # Never check out code or download artifacts in this privileged workflow.
+      - name: Retry only confirmed hosted runner allocation failures
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          import json
+          import os
+          import time
+          import urllib.request
+
+          base = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}"
+          run_id = int(os.environ["RUN_ID"])
+          path = f"/actions/runs/{run_id}"
+          workflow = "ios-device-build.yml"
+
+          def api(route, method="GET"):
+              req = urllib.request.Request(base + route, method=method, headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+              })
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  if method == "POST":
+                      assert response.status == 201, response.status
+                      return
+                  return json.load(response)
+
+          def unassigned(job):
+              return (job["name"] == "build" and not job.get("runner_id")
+                      and not job.get("runner_name") and not job.get("steps")
+                      and job["labels"] in (["macos-26"], ["xcode-27"]))
+
+          def capacity_failure(run, attempt):
+              if (run["path"] != ".github/workflows/" + workflow
+                      or run["head_branch"] != "main" or run["event"] != "workflow_dispatch"
+                      or run["run_attempt"] != attempt or run["conclusion"] != "failure"):
+                  return False
+              jobs = api(f"{path}/attempts/{attempt}/jobs")["jobs"]
+              if len(jobs) != 1 or not unassigned(jobs[0]):
+                  return False
+              job = jobs[0]
+              if job["conclusion"] not in ("cancelled", "failure"):
+                  return False
+              check_id = int(job["check_run_url"].rsplit("/", 1)[1])
+              notes = api(f"/check-runs/{check_id}/annotations")
+              return any(n["annotation_level"] == "failure" and
+                         "job was not acquired by runner of type hosted" in n["message"].lower()
+                         for n in notes)
+
+          def latest():
+              runs = api(f"/actions/workflows/{workflow}/runs?branch=main&event=workflow_dispatch&per_page=1")
+              return bool(runs["workflow_runs"]) and runs["workflow_runs"][0]["id"] == run_id
+
+          def retry():
+              # One Linux job owns both retries, even if token-triggered events are suppressed.
+              for attempt, delay in enumerate((30, 90), start=1):
+                  run = api(path)
+                  if not capacity_failure(run, attempt):
+                      return "No confirmed runner allocation failure."
+                  print(f"Mac unavailable. Waiting {delay}s before retry {attempt}.", flush=True)
+                  time.sleep(delay)
+                  current = api(path)
+                  if (current["run_attempt"] != attempt or current["status"] != "completed"
+                          or current["conclusion"] != "failure" or not latest()):
+                      return "A newer run or attempt superseded this request."
+                  api(path + "/rerun", "POST")
+                  print(f"Requested attempt {attempt + 1} of run {run_id}.", flush=True)
+                  if attempt == 2:
+                      return "Retry limit reached. No more automatic attempts."
+
+                  deadline = time.monotonic() + 20 * 60
+                  while time.monotonic() < deadline:
+                      time.sleep(30)
+                      current = api(path)
+                      if current["run_attempt"] == attempt:
+                          continue
+                      if current["run_attempt"] != attempt + 1 or not latest():
+                          return "Another build took precedence."
+                      if current["status"] == "completed":
+                          break
+                      jobs = api(f"{path}/attempts/{attempt + 1}/jobs")["jobs"]
+                      if any(not unassigned(j) for j in jobs):
+                          return "Runner assigned. Leaving the build alone."
+                  else:
+                      return "Monitoring window ended. No duplicate build requested."
+
+          print(retry())
