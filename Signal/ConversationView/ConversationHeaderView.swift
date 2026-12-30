@@ -208,7 +208,7 @@ class ConversationHeaderView: UIView {
             return
         }
 
-        if !whisp.isHidden, whisp.bounds.insetBy(dx: -4, dy: -4).contains(tap.location(in: whisp)) {
+        if !whisp.isHidden, whisp.bounds.insetBy(dx: -4, dy: -4).contains(tapGesture.location(in: whisp)) {
             openWhisp?()
             return
         }
