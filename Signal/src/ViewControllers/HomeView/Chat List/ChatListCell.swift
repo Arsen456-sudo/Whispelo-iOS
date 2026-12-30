@@ -13,6 +13,13 @@ class ChatListCell: UITableViewCell, ReusableTableViewCell {
 
     private var avatarView: ConversationAvatarView?
     private let nameLabel = CVLabel()
+    private lazy var whispIcon: WhispCanvas = {
+        let icon = WhispCanvas()
+        icon.micro = true
+        icon.isUserInteractionEnabled = false
+        icon.isAccessibilityElement = false
+        return icon
+    }()
     private let snippetLabel = CVLabel()
     private let dateTimeLabel = CVLabel()
     private let messageStatusIconView = CVImageView()
@@ -50,6 +57,7 @@ class ChatListCell: UITableViewCell, ReusableTableViewCell {
     }
 
     private struct ReuseToken {
+        let hasWhisp: Bool
         let hasVerifiedBadge: Bool
         let hasMuteIndicator: Bool
         let hasMessageStatusToken: Bool
@@ -241,6 +249,7 @@ class ChatListCell: UITableViewCell, ReusableTableViewCell {
             lastReloadDate: configuration.lastReloadDate,
             timestamp: configuration.overrideDate ?? configuration.threadViewModel.chatListInfo?.lastMessageDate,
             isBlocked: configuration.threadViewModel.isBlocked,
+            whisp: configuration.hasOverrideSnippet ? nil : configuration.threadViewModel.whisp,
             shouldShowVerifiedBadge: configuration.threadViewModel.threadRecord.isNoteToSelf || configuration.threadViewModel.threadRecord.isReleaseNotesThread,
             shouldShowMuteIndicator: Self.shouldShowMuteIndicator(configuration: configuration),
             hasOverrideSnippet: configuration.hasOverrideSnippet,
@@ -275,6 +284,9 @@ class ChatListCell: UITableViewCell, ReusableTableViewCell {
         topRowStackSubviewInfos.append(
             nameLabelSize.asManualSubviewInfo(horizontalFlowBehavior: .canCompress, verticalFlowBehavior: .fixed),
         )
+        if configuration.whisp != nil {
+            topRowStackSubviewInfos.append(CGSize(square: 18).asManualSubviewInfo(hasFixedSize: true))
+        }
         if shouldShowVerifiedBadge {
             topRowStackSubviewInfos.append(CGSize(square: muteIconSize).asManualSubviewInfo(hasFixedSize: true))
         }
@@ -432,6 +444,10 @@ class ChatListCell: UITableViewCell, ReusableTableViewCell {
 
         nameLabelConfig.applyForRendering(label: nameLabel)
         topRowStackSubviews.append(nameLabel)
+        if let model = configuration.whisp {
+            whispIcon.configure(WhispPose(model), WhispCue())
+            topRowStackSubviews.append(whispIcon)
+        }
 
         if configuration.shouldShowVerifiedBadge {
             badgeView.image = Theme.iconImage(.official)
@@ -517,6 +533,7 @@ class ChatListCell: UITableViewCell, ReusableTableViewCell {
         // It is only safe to reuse the bottom row wrapper if its subview list
         // hasn't changed.
         let newReuseToken = ReuseToken(
+            hasWhisp: configuration.whisp != nil,
             hasVerifiedBadge: configuration.shouldShowVerifiedBadge,
             hasMuteIndicator: configuration.shouldShowMuteIndicator,
             hasMessageStatusToken: configuration.messageStatusToken != nil,
@@ -535,6 +552,7 @@ class ChatListCell: UITableViewCell, ReusableTableViewCell {
         if
             let oldReuseToken = self.reuseToken,
             oldReuseToken.hasMuteIndicator == newReuseToken.hasMuteIndicator,
+            oldReuseToken.hasWhisp == newReuseToken.hasWhisp,
             oldReuseToken.hasVerifiedBadge == newReuseToken.hasVerifiedBadge
         {
             topRowStack.configureForReuse(
@@ -1073,6 +1091,7 @@ private struct CLVCellContentConfiguration {
     let lastReloadDate: Date?
     let timestamp: Date?
     let isBlocked: Bool
+    let whisp: WhispBadge?
     let shouldShowVerifiedBadge: Bool
     let shouldShowMuteIndicator: Bool
     let hasOverrideSnippet: Bool

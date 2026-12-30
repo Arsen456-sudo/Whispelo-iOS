@@ -106,6 +106,7 @@ final class ThreadDeletionManagerImpl: ThreadDeletionManager {
         var syncMessageContexts = [SyncMessageContext]()
 
         for thread in threads {
+            WhispRepository.remove(thread.uniqueId, tx: tx)
             var syncMessageContext: SyncMessageContext?
             if sendDeleteForMeSyncMessage {
                 syncMessageContext = deleteForMeOutgoingSyncMessageManager.makeThreadDeletionContext(

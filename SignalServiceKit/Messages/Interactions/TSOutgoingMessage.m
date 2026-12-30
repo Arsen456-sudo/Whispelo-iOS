@@ -451,6 +451,10 @@ NSUInteger const TSOutgoingMessageSchemaVersion = 1;
 {
     [super anyWillUpdateWithTransaction:transaction];
 
+    // Avoid counting receipt updates as new messages.
+    if (_storedMessageState != TSOutgoingMessageStateSent && self.messageState == TSOutgoingMessageStateSent) {
+        [self whispWillRecordSentMessageWithTransaction:transaction];
+    }
     [self updateStoredMessageState];
 }
 

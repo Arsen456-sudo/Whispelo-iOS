@@ -425,6 +425,7 @@ final class ConversationViewController: OWSViewController, OWSNavigationChildCon
         viewDidAppearDidBegin()
 
         super.viewDidAppear(animated)
+        startWhispHeader()
 
         // We don't present incoming message notifications for the presented
         // conversation. But there's a narrow window *while* the conversationVC
@@ -489,6 +490,7 @@ final class ConversationViewController: OWSViewController, OWSNavigationChildCon
     // until `viewDidDisappear`.
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        stopWhispHeader()
 
         isViewCompletelyAppeared = false
 

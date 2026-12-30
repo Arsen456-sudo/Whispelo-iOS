@@ -338,9 +338,12 @@ final class CallService: CallServiceStateObserver, CallServiceStateDelegate {
         updateIsVideoEnabled()
 
         switch call.mode {
-        case .individual:
-            break
+        case .individual(let individual):
+            if call.commonState.connectedDate != nil {
+                WhispRepository.finishedCall(individual.thread.uniqueId)
+            }
         case .groupThread(let call):
+            if call.hadWhispPeer { WhispRepository.finishedCall(call.threadUniqueId) }
             // Kick off a peek now that we've disconnected to get an updated participant state.
             Task {
                 await self.groupCallManager.peekGroupCallAndUpdateThread(

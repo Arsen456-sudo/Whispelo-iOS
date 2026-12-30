@@ -62,6 +62,9 @@ extension ConversationSettingsViewController {
         addSafetyNumberItemIfNecessary(to: mainSection)
 
         contents.add(mainSection)
+        if WhispRepository.eligible(thread), !threadViewModel.isBlocked, !threadViewModel.hasPendingMessageRequest {
+            addWhispSection(to: contents)
+        }
 
         // Middle sections
         addSystemContactSectionIfNecessary(to: contents)

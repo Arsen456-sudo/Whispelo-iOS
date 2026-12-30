@@ -811,11 +811,17 @@ public extension TSMessage {
     @objc
     internal func _anyDidInsert(tx: DBWriteTransaction) {
         FullTextSearchIndexer.insert(self, tx: tx)
+        WhispRepository.observe(self, tx: tx)
     }
 
     @objc
     internal func _anyDidUpdate(tx: DBWriteTransaction) {
         FullTextSearchIndexer.update(self, tx: tx)
+    }
+
+    @objc(whispWillRecordSentMessageWithTransaction:)
+    internal func whispWillRecordSentMessage(tx: DBWriteTransaction) {
+        WhispRepository.observe(self, tx: tx)
     }
 }
 

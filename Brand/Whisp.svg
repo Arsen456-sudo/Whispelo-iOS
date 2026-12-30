@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+ <defs>
+  <linearGradient id="gel" x2=".24" y2="1"><stop stop-color="#ffbadb"/><stop offset=".46" stop-color="#fa4289"/><stop offset=".88" stop-color="#982980"/><stop offset="1" stop-color="#f87bb7"/></linearGradient>
+  <radialGradient id="orb" cx=".32" cy=".25" r=".8"><stop stop-color="white"/><stop offset=".43" stop-color="#ff8dc4"/><stop offset="1" stop-color="#ae2a91"/></radialGradient>
+ </defs>
+ <ellipse cx="100" cy="174" rx="53" ry="6" fill="#672253" opacity=".12"/>
+ <path fill="url(#gel)" d="M100 75 C66 75 69 37 37 41 C5 45 26 98 39 129 C53 166 83 164 100 144 C117 164 147 166 161 129 C174 98 195 45 163 41 C131 37 134 75 100 75Z"/>
+ <circle cx="103" cy="39" r="14" fill="url(#orb)"/>
+ <g fill="#391334"><ellipse cx="77" cy="104" rx="6" ry="9"/><ellipse cx="123" cy="104" rx="6" ry="9"/></g>
+ <path d="M93 116 Q100 124 107 116" fill="none" stroke="#391334" stroke-width="3" stroke-linecap="round"/>
+ <g fill="white"><circle cx="75" cy="101" r="2"/><circle cx="121" cy="101" r="2"/></g>
+ <g fill="#ffb4c8" opacity=".6"><ellipse cx="61" cy="117" rx="9" ry="4"/><ellipse cx="139" cy="117" rx="9" ry="4"/></g>
+</svg>

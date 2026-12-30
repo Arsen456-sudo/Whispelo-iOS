@@ -287,6 +287,11 @@ class ChatListViewController: OWSViewController, HomeTabViewController {
         reconcileExperienceUpgrades()
         requestReviewIfAppropriate()
         showFYISheetIfNecessary()
+        if viewState.chatListMode == .inbox {
+            DispatchQueue.main.async { [weak self] in
+                self?.presentWhispIfNeeded()
+            }
+        }
 
         viewState.searchResultsController.viewDidAppear(animated)
 

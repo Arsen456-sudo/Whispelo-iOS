@@ -59,6 +59,7 @@ class ThreadRemoverImpl: ThreadRemover {
 
     func remove(_ thread: TSThread, tx: DBWriteTransaction) {
         let threadId = thread.id.owsFailUnwrap("must have rowid")
+        WhispRepository.remove(thread.uniqueId, tx: tx)
         chatColorSettingStore.setRawSetting(nil, for: thread.uniqueId, tx: tx)
         databaseStorage.updateIdMapping(thread: thread, tx: tx)
         deletedCallRecordStore.deleteRecords(forThreadId: threadId, tx: tx)

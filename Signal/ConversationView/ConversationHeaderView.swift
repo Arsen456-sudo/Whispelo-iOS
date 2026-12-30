@@ -15,6 +15,9 @@ class ConversationHeaderView: UIView {
 
     weak var delegate: ConversationHeaderViewDelegate?
 
+    let whisp = WhispCanvas()
+    var openWhisp: (() -> Void)?
+
     var titleIcon: UIImage? {
         get {
             return titleIconView.image
@@ -100,7 +103,15 @@ class ConversationHeaderView: UIView {
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let rootStack = UIStackView(arrangedSubviews: [avatarView, textRows])
+        whisp.compact = true
+        whisp.isHidden = true
+        whisp.isUserInteractionEnabled = false
+        whisp.openDetail = { [weak self] in self?.openWhisp?() }
+        let width = whisp.widthAnchor.constraint(equalToConstant: 36)
+        width.priority = .defaultHigh
+        width.isActive = true
+        whisp.heightAnchor.constraint(equalTo: whisp.widthAnchor).isActive = true
+        let rootStack = UIStackView(arrangedSubviews: [avatarView, textRows, whisp])
         rootStack.isLayoutMarginsRelativeArrangement = true
         rootStack.axis = .horizontal
         rootStack.alignment = .center
@@ -197,6 +208,10 @@ class ConversationHeaderView: UIView {
             return
         }
 
+        if !whisp.isHidden, whisp.bounds.insetBy(dx: -4, dy: -4).contains(tap.location(in: whisp)) {
+            openWhisp?()
+            return
+        }
         if avatarView.bounds.contains(tapGesture.location(in: avatarView)) {
             delegate.didTapConversationHeaderViewAvatar(self)
             return

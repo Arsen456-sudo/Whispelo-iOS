@@ -17,6 +17,7 @@ public class ThreadViewModel: Equatable {
     public let hasPendingMessageRequest: Bool
     public let disappearingMessagesConfiguration: DisappearingMessagesConfigurationRecord
     public let isBlocked: Bool
+    public let whisp: WhispBadge?
     public let isPinned: Bool
 
     public var isArchived: Bool { threadRecord.isArchived }
@@ -62,7 +63,6 @@ public class ThreadViewModel: Equatable {
 
     public init(thread: TSThread, forChatList: Bool, transaction: DBReadTransaction) {
         self.threadRecord = thread
-
         let dmConfigurationStore = DependenciesBridge.shared.disappearingMessagesConfigurationStore
         self.disappearingMessagesConfiguration = dmConfigurationStore.fetchOrBuildDefault(for: .thread(thread), tx: transaction)
 
@@ -103,6 +103,12 @@ public class ThreadViewModel: Equatable {
 
         isBlocked = SSKEnvironment.shared.blockingManagerRef.isThreadBlocked(thread, transaction: transaction)
         let pinnedThreadManager = DependenciesBridge.shared.pinnedThreadManager
+        if forChatList, !isBlocked, !hasPendingMessageRequest,
+           let badge = WhispRepository.badge(thread.uniqueId, tx: transaction), WhispRepository.eligible(thread) {
+            self.whisp = badge
+        } else {
+            self.whisp = nil
+        }
         isPinned = pinnedThreadManager.pinnedThreadOrder(forThread: thread, tx: transaction) != nil
 
         if let threadId = thread.grdbId?.int64Value {

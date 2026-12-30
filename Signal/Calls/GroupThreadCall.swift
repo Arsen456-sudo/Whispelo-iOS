@@ -20,6 +20,7 @@ final class GroupThreadCall: Signal.GroupCall {
     private weak var delegate: (any GroupThreadCallDelegate)?
 
     let groupId: GroupIdentifier
+    private(set) var hadWhispPeer = false
     let threadUniqueId: String
     var membershipDidChangeObserver: (any NSObjectProtocol)!
 
@@ -158,6 +159,9 @@ final class GroupThreadCall: Signal.GroupCall {
     // MARK: - GroupCallDelegate
 
     override func groupCall(onLocalDeviceStateChanged groupCall: SignalRingRTC.GroupCall) {
+        if groupCall.localDeviceState.joinState == .joined, !groupCall.remoteDeviceStates.isEmpty {
+            hadWhispPeer = true
+        }
         if groupCallRingState.isIncomingRing, groupCall.localDeviceState.joinState == .joined {
             groupCallRingState = .ringingEnded
         }
@@ -166,6 +170,9 @@ final class GroupThreadCall: Signal.GroupCall {
     }
 
     override func groupCall(onRemoteDeviceStatesChanged groupCall: SignalRingRTC.GroupCall) {
+        if groupCall.localDeviceState.joinState == .joined, !groupCall.remoteDeviceStates.isEmpty {
+            hadWhispPeer = true
+        }
         super.groupCall(onRemoteDeviceStatesChanged: groupCall)
 
         // Change this after notifying observers so that they can see when the ring has concluded.
