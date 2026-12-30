@@ -106,7 +106,7 @@ class ExperienceUpgradeManager {
 
             var nextMegaphone: Megaphone?
             for upgrade in allKnownExperienceUpgrades(tx: tx) {
-                if nextMegaphone != nil {
+                if nextMegaphone?.canPresent == true {
                     break
                 }
 
@@ -291,7 +291,7 @@ class ExperienceUpgradeManager {
             }
         }
 
-        guard let nextMegaphone else {
+        guard let nextMegaphone, nextMegaphone.canPresent else {
             _ = dismissLastPresented(now: now)
             return
         }
@@ -309,7 +309,7 @@ class ExperienceUpgradeManager {
         } else if
             now.timeIntervalSince(lastMegaphoneDismissDate) > .day
         {
-            let megaphoneView = nextMegaphone.buildView()
+            guard let megaphoneView = nextMegaphone.buildView() else { return }
             megaphoneView.present(fromViewController: fromViewController)
 
             lastPresentedMegaphone = nextMegaphone
@@ -626,7 +626,7 @@ class ExperienceUpgradeManager {
         tx: DBReadTransaction,
     ) -> Bool {
         let manifest = remoteMegaphoneModel.manifest
-        let translation = remoteMegaphoneModel.translation
+        guard remoteMegaphoneModel.hasPresentableActions else { return false }
 
         let minimumVersion = AppVersionNumber(manifest.minAppVersion)
         let currentVersion = AppVersionNumber(AppVersionImpl.shared.currentAppVersion)
@@ -652,24 +652,6 @@ class ExperienceUpgradeManager {
             validateRemoteMegaphone(
                 conditionalCheck: manifest.conditionalCheck,
                 tx: tx,
-            )
-        else {
-            return false
-        }
-
-        guard
-            validateRemoteMegaphone(
-                action: manifest.primaryAction,
-                withText: translation.primaryActionText,
-            )
-        else {
-            return false
-        }
-
-        guard
-            validateRemoteMegaphone(
-                action: manifest.secondaryAction,
-                withText: translation.secondaryActionText,
             )
         else {
             return false
@@ -709,42 +691,6 @@ class ExperienceUpgradeManager {
             Logger.warn("Found unrecognized conditional check with ID \(conditionalId), bailing.")
             return false
         }
-    }
-
-    private func validateRemoteMegaphone(
-        action: RemoteMegaphoneModel.Manifest.Action?,
-        withText text: String?,
-    ) -> Bool {
-        guard let action else {
-            // Having no action is valid...
-            return true
-        }
-
-        guard action.isRecognized else {
-            // ...but we need to recognize it...
-            Logger.warn("Found unrecognized action with ID \(action.actionId), bailing.")
-            return false
-        }
-
-        guard text != nil else {
-            // ...and have text for it.
-            Logger.warn("Missing action text for action \(action.actionId)")
-            return false
-        }
-
-        return true
-    }
-}
-
-// MARK: -
-
-private extension RemoteMegaphoneModel.Manifest.Action {
-    var isRecognized: Bool {
-        if case .unrecognized = self {
-            return false
-        }
-
-        return true
     }
 }
 

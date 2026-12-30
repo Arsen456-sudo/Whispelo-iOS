@@ -25,13 +25,15 @@ class Megaphone {
         self.experienceUpgrade = experienceUpgrade
     }
 
-    func buildView() -> MegaphoneView {
-        guard let titleText, let bodyText else {
-            owsFail("Megaphone missing title or body text!")
+    var canPresent: Bool {
+        guard let titleText, let bodyText, (1...2).contains(buttons.count) else { return false }
+        return ([titleText, bodyText] + buttons.map { $0.title }).allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        guard (1...2).contains(buttons.count) else {
-            owsFail("Megaphone must have 1 or 2 buttons!")
-        }
+    }
+
+    func buildView() -> MegaphoneView? {
+        guard canPresent, let titleText, let bodyText else { return nil }
 
         return MegaphoneView(
             image: image,
@@ -96,7 +98,7 @@ class MegaphoneView: UIView {
 
     private let stackView = UIStackView()
 
-    init(
+    fileprivate init(
         image: UIImage?,
         imageContentMode: UIView.ContentMode,
         titleText: String,
@@ -271,7 +273,7 @@ class MegaphoneView: UIView {
             divider.autoPinWidthToSuperview()
             divider.autoPinHeightToSuperview(withMargin: 8)
         default:
-            owsFail("Megaphones must have one or two buttons!")
+            Logger.warn("Skipping invalid megaphone button layout.")
         }
 
         return buttonsStack

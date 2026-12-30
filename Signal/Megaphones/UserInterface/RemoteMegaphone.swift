@@ -88,6 +88,13 @@ class RemoteMegaphone: Megaphone {
 
 // MARK: - Presentable actions
 
+extension RemoteMegaphoneModel {
+    // Use exactly the same eligibility rules when selecting and rendering a banner.
+    var hasPresentableActions: Bool {
+        presentablePrimaryAction != nil && (manifest.secondaryAction == nil || presentableSecondaryAction != nil)
+    }
+}
+
 private extension RemoteMegaphoneModel {
     struct PresentableAction {
         let action: Manifest.Action
@@ -99,14 +106,15 @@ private extension RemoteMegaphoneModel {
         ) {
             guard
                 let action,
-                let presentableText
+                let presentableText,
+                !presentableText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else {
                 return nil
             }
 
             switch action {
-            case .donate, .donateFriend: return nil
-            default: break
+            case .donate, .donateFriend, .unrecognized: return nil
+            case .finish, .snooze: break
             }
             self.action = action
             self.presentableText = presentableText
