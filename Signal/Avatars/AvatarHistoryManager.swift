@@ -132,11 +132,6 @@ class AvatarHistoryManager {
         preservesPhotoAspectRatio: Bool = false,
         tx: DBWriteTransaction,
     ) -> AvatarModel? {
-        OWSFileSystem.ensureDirectoryExists(imageHistoryDirectory.path)
-
-        let identifier = UUID().uuidString
-        let url = URL(fileURLWithPath: identifier + ".jpg", relativeTo: imageHistoryDirectory)
-
         let avatarData = preservesPhotoAspectRatio
             ? image.jpegDataSafe(compressionQuality: 0.92)
             : OWSProfileManager.avatarData(avatarImage: image)
@@ -144,10 +139,17 @@ class AvatarHistoryManager {
             owsFailDebug("avatarData was nil")
             return nil
         }
+        return recordJPEG(avatarData, in: context, tx: tx)
+    }
+
+    func recordJPEG(_ avatarData: Data, in context: Context, tx: DBWriteTransaction) -> AvatarModel? {
+        let identifier = UUID().uuidString
+        let url = imageHistoryDirectory.appendingPathComponent(identifier + ".jpg")
         do {
-            try avatarData.write(to: url)
+            try FileManager.default.createDirectory(at: imageHistoryDirectory, withIntermediateDirectories: true)
+            try avatarData.write(to: url, options: .atomic)
         } catch {
-            owsFailDebug("Failed to record model for image \(error)")
+            Logger.warn("Failed to record model for image \(error)")
             return nil
         }
 

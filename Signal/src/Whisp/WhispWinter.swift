@@ -4,7 +4,7 @@ import simd
 import UIKit
 
 extension WhispStage {
-    // Local coordinates of the two lobes of the WhispMotionV2 body.
+    // Brim sits across the middle crest. The pearl stays visible above the fold.
     static func winterTrim() -> SCNNode {
         let trim = SCNNode()
         let frost = SCNMaterial()
@@ -59,9 +59,27 @@ extension WhispStage {
         trim.addChildNode(SCNNode(geometry: cloth))
         puff(-1.62, 1.12, 0.07, 0.62, 0.18, 0.52, tilt: -0.12)
         puff(-2.32, 1.61, 0.13, 0.18, 0.19, 0.18)
-        puff(1.67, 1.27, 0.04, 0.43, 0.12, 0.29)
-        puff(1.41, 1.19, 0.14, 0.22, 0.11, 0.18, tilt: 0.4)
-        puff(1.83, 1.21, 0.22, 0.10, 0.15, 0.12)
-        return trim.flattenedClone()
+        let hat = trim.flattenedClone()
+        hat.scale = SCNVector3(0.93, 0.67, 0.91)
+        hat.position = SCNVector3(1.50, -0.41, 0.11)
+        return hat
+    }
+
+    static func snowCap() -> SCNNode {
+        let cap = SCNNode()
+        let ice = SCNMaterial()
+        ice.diffuse.contents = UIColor(red: 0.90, green: 0.96, blue: 1, alpha: 1)
+        for (x,y,z,w,h,d) in [(0.0, -0.062, 0.018, 0.405, 0.122, 0.31),
+                              (-0.185, -0.12, 0.18, 0.177, 0.092, 0.147),
+                              (0.125, -0.117, 0.216, 0.112, 0.14, 0.12)] {
+            let ball = SCNSphere(radius: 1)
+            ball.segmentCount = 14
+            ball.materials = [ice]
+            let part = SCNNode(geometry: ball)
+            part.position = SCNVector3(Float(x), Float(y), Float(z))
+            part.scale = SCNVector3(Float(w), Float(h), Float(d))
+            cap.addChildNode(part)
+        }
+        return cap.flattenedClone()
     }
 }

@@ -16,22 +16,18 @@ final class WinterSnow: UIView {
     private static let shared = WinterSnow(frame: .zero)
     private weak var host: UIWindow?
     private var timer: Timer?
-    // CGRect only conforms to Hashable on iOS 18+. Snow rests on the top edge.
-    private struct Surface: Hashable {
-        let midX: CGFloat
-        let minY: CGFloat
-        let width: CGFloat
-
-        init(_ rect: CGRect) {
-            let edge = rect.integral
-            midX = edge.midX
-            minY = edge.minY
-            width = edge.width
-        }
+    private struct Surface: Equatable {
+        let bounds: CGRect
+        let radius: CGFloat
+        let insetY: CGFloat
     }
-
-    private var banks: [Surface: CAShapeLayer] = [:]
-    private let sky = CAEmitterLayer()
+    private struct Bank {
+        weak var owner: UIView?
+        let surface: Surface
+        let shape: CAShapeLayer
+    }
+    private var banks = [ObjectIdentifier: Bank]()
+    private let sky = CALayer()
     private var keyboard = CGRect.null
     private var running = false
 
@@ -70,8 +66,8 @@ final class WinterSnow: UIView {
         timer = nil
         running = false
         sky.removeFromSuperlayer()
-        sky.emitterCells = nil
-        for bank in banks.values { bank.removeFromSuperlayer() }
+        sky.sublayers = nil
+        for bank in banks.values { bank.shape.removeFromSuperlayer() }
         banks.removeAll()
         removeFromSuperview()
         guard let host, Self.enabled, !paused, UIApplication.shared.applicationState == .active else { return }
@@ -84,8 +80,8 @@ final class WinterSnow: UIView {
         }
         updateBanks()
         // Trajectories run on the compositor. Only sample landing surfaces at low frequency.
-        let poll = Timer(timeInterval: 0.35, target: self, selector: #selector(pollSurfaces(_:)), userInfo: nil, repeats: true)
-        poll.tolerance = 0.05
+        let poll = Timer(timeInterval: 0.2, target: self, selector: #selector(pollSurfaces(_:)), userInfo: nil, repeats: true)
+        poll.tolerance = 0.02
         RunLoop.main.add(poll, forMode: .common)
         timer = poll
     }
@@ -105,30 +101,53 @@ final class WinterSnow: UIView {
             cg.setFillColor(UIColor.white.cgColor)
             cg.fillEllipse(in: CGRect(x: 1, y: 1, width: 8, height: 8))
         }
-        let cell = CAEmitterCell()
-        cell.contents = flake.cgImage
-        cell.contentsScale = flake.scale
-        cell.birthRate = Float(min(18, bounds.width / 34)) * (ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.45 : 1)
-        cell.velocity = 68
-        cell.velocityRange = 21
-        cell.lifetime = Float(bounds.height / 46 + 1)
-        cell.emissionLongitude = .pi / 2
-        cell.emissionRange = 0.36
-        cell.scale = 0.34
-        cell.scaleRange = 0.17
-        cell.alphaRange = 0.24
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         sky.frame = bounds
-        sky.opacity = 0.68
-        sky.emitterShape = .line
-        sky.emitterSize = CGSize(width: bounds.width + 100, height: 1)
-        sky.emitterPosition = CGPoint(x: bounds.midX, y: -6)
-        sky.emitterCells = [cell]
+        sky.sublayers = nil
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let count = Int(min(176, bounds.width * bounds.height / (low ? 6700 : 3300)))
+        let now = CACurrentMediaTime()
+        for i in 0..<count {
+            let dot = CALayer()
+            let size = CGFloat.random(in: 1.9...4.7)
+            dot.contents = flake.cgImage
+            dot.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+            let x = CGFloat.random(in: 0...bounds.width)
+            let drift = CGFloat.random(in: 6...24)
+            let phase = CGFloat.random(in: 0...6.28)
+            let depth = i.isMultiple(of: 2) ? CGFloat(1.03) : CGFloat.random(in: 0.24...0.95)
+            let length = bounds.height * depth + 10
+            let path = CAKeyframeAnimation(keyPath: "position")
+            var points = [NSValue]()
+            for step in 0...20 {
+                let t = CGFloat(step) / 20
+                points.append(NSValue(cgPoint: CGPoint(x: x + sin(t * 9 + phase) * drift, y: -6 + length * t)))
+            }
+            path.values = points
+            path.calculationMode = .cubic
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0, 0.72, 0.54, 0]
+            fade.keyTimes = [0, 0.035, 0.8, 1]
+            let fall = CAAnimationGroup()
+            fall.duration = Double(length / (36 + 10 * size))
+            path.duration = fall.duration
+            fade.duration = fall.duration
+            fall.animations = [path, fade]
+            fall.repeatCount = .infinity
+            fall.beginTime = now - Double.random(in: 0...fall.duration)
+            sky.addSublayer(dot)
+            dot.add(fall, forKey: "fall")
+        }
     }
 
     @objc private func pollSurfaces(_ timer: Timer) { updateBanks() }
 
     // The foreground flakes stop at the control edge and melt into the snow.
-    private func addLandingFlakes(to bank: CALayer, width: CGFloat, height: CGFloat) {
+    private func addLandingFlakes(to bank: CALayer, surface: Surface, height: CGFloat) {
+        let width = surface.bounds.width
         let count = min(4, 1 + Int(width / 84))
         for index in 0..<count {
             let flake = CALayer()
@@ -138,23 +157,23 @@ final class WinterSnow: UIView {
             flake.backgroundColor = UIColor.white.cgColor
             flake.opacity = 0
             let x = width * (CGFloat(index) + CGFloat.random(in: 0.25...0.75)) / CGFloat(count)
+            let y = edgeY(x, surface)
             let distance = max(16, min(height, CGFloat.random(in: 90...210)))
             let dx = CGFloat.random(in: -15...15)
             let travel = CAKeyframeAnimation(keyPath: "position")
             travel.values = [CGPoint(x: x+dx, y: -distance), CGPoint(x: x-dx/2, y: -distance*0.48),
-                             CGPoint(x: x, y: 1), CGPoint(x: x, y: 2)]
+                             CGPoint(x: x, y: y), CGPoint(x: x, y: y+1)]
             travel.keyTimes = [0, 0.39, 0.75, 1]
             let alpha = CAKeyframeAnimation(keyPath: "opacity")
             alpha.values = [0, 0.75, 0.75, 0]
             alpha.keyTimes = [0, 0.18, 0.78, 1]
             let fall = CAAnimationGroup()
-            fall.duration = CFTimeInterval(distance / 52)
+            fall.duration = CFTimeInterval(distance / 52) * (1 + Double(height / max(1, bounds.height)))
             travel.duration = fall.duration
             alpha.duration = fall.duration
             fall.animations = [travel, alpha]
             fall.repeatCount = .infinity
             fall.beginTime = CACurrentMediaTime() + Double.random(in: 1...5)
-            // Keep the falling path independent of the bank's growth transform.
             bank.addSublayer(flake)
             flake.add(fall, forKey: "landing")
         }
@@ -166,75 +185,111 @@ final class WinterSnow: UIView {
         while let next = controller.presentedViewController, !next.isBeingDismissed { controller = next }
         let covered = keyboard.isNull ? CGRect.null : host.convert(keyboard, from: scene.screen.coordinateSpace)
         let bottom = covered.intersects(host.bounds) ? covered.minY : bounds.maxY
-        var surfaces = Set<Surface>()
-        func visit(_ view: UIView, inBar: Bool = false) {
-            guard !view.isHidden, view.alpha > 0.05, view.window === host else { return }
-            if view is UITableView || view is UICollectionView || view is UILabel || view is UIImageView { return }
-            let rect = view.convert(view.bounds, to: self)
-            guard rect.intersects(bounds), rect.minY < bottom else { return }
-            let bar = inBar || view is UINavigationBar || view is UIToolbar || view is ConversationInputToolbar
-            let field = view is UITextField || (view as? UITextView)?.isEditable == true
-            if view is UITabBar {
-                let inset: CGFloat
-                if #available(iOS 26, *) { inset = 22 } else { inset = 0 }
-                let edge = rect.insetBy(dx: inset, dy: 0)
-                if edge.width > 0 {
-                    if #available(iOS 26, *), edge.width > 240, traitCollection.horizontalSizeClass == .compact {
-                        let searchLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
-                        let split = edge.divided(atDistance: 54, from: searchLeft ? .minXEdge : .maxXEdge)
-                        surfaces.insert(Surface(split.slice.insetBy(dx: 9, dy: 0)))
-                        surfaces.insert(Surface(split.remainder.insetBy(dx: 18, dy: 0)))
-                    } else { surfaces.insert(Surface(edge)) }
+        var seen = Set<ObjectIdentifier>()
+        func cover(_ view: UIView, radius: CGFloat, at y: CGFloat) {
+            let id = ObjectIdentifier(view)
+            guard seen.insert(id).inserted else { return }
+            let surface = Surface(bounds: view.bounds, radius: min(radius, min(view.bounds.width, view.bounds.height)/2),
+                                  insetY: view.clipsToBounds ? 3.8 : 1.2)
+            if let old = banks[id], old.owner === view, old.surface == surface, old.shape.superlayer === view.layer { return }
+            banks[id]?.shape.removeFromSuperlayer()
+            let shape = CAShapeLayer()
+            shape.frame = surface.bounds
+            shape.zPosition = 5
+            shape.fillColor = UIColor(white: 1, alpha: 0.94).cgColor
+            shape.path = contour(surface, depth: 3.8)
+            view.layer.addSublayer(shape)
+            banks[id] = Bank(owner: view, surface: surface, shape: shape)
+            if sky.superlayer != nil {
+                let buildup = CABasicAnimation(keyPath: "path")
+                buildup.fromValue = contour(surface, depth: 0)
+                buildup.toValue = shape.path
+                buildup.duration = 17 + 34 * Double(max(0, y) / max(1, bounds.height))
+                buildup.beginTime = shape.convertTime(CACurrentMediaTime(), from: nil) + 1.5
+                buildup.fillMode = .backwards
+                shape.add(buildup, forKey: "settling")
+                if !view.clipsToBounds && !ProcessInfo.processInfo.isLowPowerModeEnabled {
+                    addLandingFlakes(to: shape, surface: surface, height: y)
                 }
+            }
+        }
+        func visit(_ view: UIView, inBar: Bool = false) {
+            guard !view.isHidden, view.alpha > 0.05, view.window === host,
+                  !(view is UILabel || view is UIImageView) else { return }
+            if let list = view as? UITableView {
+                if let header = list.tableHeaderView { visit(header) }
+                if let footer = list.tableFooterView { visit(footer) }
                 return
             }
-            if (field || view is UIButton || (bar && view is UIControl)),
+            if view is UICollectionView { return }
+            let rect = view.convert(view.bounds, to: self)
+            guard rect.intersects(bounds), rect.minY < bottom else { return }
+            let bar = inBar || view is UINavigationBar || view is UIToolbar || view is ConversationInputToolbar || view is UITabBar
+            let field = view is UITextField || (view as? UITextView)?.isEditable == true
+            if #unavailable(iOS 26) {
+                if view is UITabBar || view is UIToolbar {
+                    cover(view, radius: 0, at: rect.minY)
+                    return
+                }
+            }
+            var glass = false
+            if #available(iOS 26, *), let effect = view as? UIVisualEffectView {
+                glass = effect.effect is UIGlassEffect
+            }
+            if (field || view is UIButton || glass || (bar && view is UIControl)),
                (28...160).contains(rect.height), rect.width >= 28,
                bar || rect.minY < safeAreaInsets.top + 90 || rect.maxY > bottom - 150 {
-                let edge = rect.insetBy(dx: min(18, rect.width * 0.21), dy: 0)
-                surfaces.insert(Surface(edge))
+                var radius = view.layer.cornerRadius
+                if radius == 0 {
+                    if glass || bar || field || (view as? UIButton)?.configuration?.cornerStyle == .capsule {
+                        radius = view.bounds.height / 2
+                    } else if let button = view as? UIButton {
+                        radius = button.configuration?.background.cornerRadius ?? 0
+                    }
+                }
+                cover(view, radius: radius, at: rect.minY)
                 return
             }
             if view is UITextView { return }
             for child in view.subviews { visit(child, inBar: bar) }
         }
         if let content = controller.viewIfLoaded { visit(content) }
-        for rect in Array(banks.keys) where !surfaces.contains(rect) {
-            banks.removeValue(forKey: rect)?.removeFromSuperlayer()
+        for id in Array(banks.keys) where !seen.contains(id) {
+            banks.removeValue(forKey: id)?.shape.removeFromSuperlayer()
         }
-        for rect in surfaces where banks[rect] == nil {
-            let bank = CAShapeLayer()
-            let width = rect.width
-            let top = UIBezierPath()
-            top.move(to: CGPoint(x: 0, y: 4))
-            let count = max(1, Int(width / 19))
-            let step = width / CGFloat(count)
-            for i in 0..<count {
-                let x = CGFloat(i) * step
-                top.addQuadCurve(to: CGPoint(x: x + step, y: i == count-1 ? 4 : 2),
-                                 controlPoint: CGPoint(x: x + step*0.55, y: i.isMultiple(of: 2) ? -2 : 0))
-            }
-            top.close()
-            bank.path = top.cgPath
-            bank.fillColor = UIColor(white: 1, alpha: 0.88).cgColor
-            bank.strokeColor = UIColor(red: 0.52, green: 0.73, blue: 0.91, alpha: 0.48).cgColor
-            bank.lineWidth = 0.5
-            bank.anchorPoint = CGPoint(x: 0.5, y: 1)
-            bank.bounds = CGRect(x: 0, y: 0, width: width, height: 4)
-            bank.position = CGPoint(x: rect.midX, y: rect.minY + 1)
-            layer.addSublayer(bank)
-            banks[rect] = bank
-            if sky.superlayer != nil {
-                let buildup = CABasicAnimation(keyPath: "path")
-                var flat = CGAffineTransform(translationX: 0, y: 3.8).scaledBy(x: 1, y: 0.05)
-                buildup.fromValue = top.cgPath.copy(using: &flat)
-                buildup.toValue = top.cgPath
-                buildup.duration = 5
-                bank.add(buildup, forKey: "settling")
-                if !ProcessInfo.processInfo.isLowPowerModeEnabled {
-                    addLandingFlakes(to: bank, width: width, height: rect.minY)
-                }
-            }
+    }
+
+    // Sample the upper circular arcs and the straight section of a rounded rectangle.
+    private func edgeY(_ x: CGFloat, _ surface: Surface) -> CGFloat {
+        let radius = surface.radius
+        let dx = max(0, radius - min(x, surface.bounds.width - x))
+        return radius - sqrt(max(0, radius * radius - dx * dx))
+    }
+
+    private func contour(_ surface: Surface, depth: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let width = surface.bounds.width
+        let inset = max(1, surface.radius * 0.14)
+        let steps = max(20, Int(width / 2))
+        for i in 0...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            let x = inset + t * (width - 2 * inset)
+            let point = CGPoint(x: x, y: edgeY(x, surface) + surface.insetY)
+            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
+        for i in (0...steps).reversed() {
+            let t = CGFloat(i) / CGFloat(steps)
+            let x = inset + t * (width - 2 * inset)
+            let taper = min(1, min(t, 1-t) * 8)
+            let ridge = depth * taper * (0.86 + 0.12 * sin(x / 4) + 0.08 * cos(x / 9))
+            path.addLine(to: CGPoint(x: x, y: edgeY(x, surface) + surface.insetY - ridge))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    static func navigationChanged() {
+        guard shared.running else { return }
+        DispatchQueue.main.async { shared.updateBanks() }
     }
 }

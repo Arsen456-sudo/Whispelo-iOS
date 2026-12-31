@@ -51,14 +51,14 @@ public struct WhispMoment: Codable, Sendable {
 public struct WhispDay: Codable, Sendable {
     public let number: Int
     public fileprivate(set) var authors = Set<String>()
-    fileprivate var media = Set<String>()
-    fileprivate var second = Set<String>()
+    public fileprivate(set) var media = Set<String>()
+    public fileprivate(set) var second = Set<String>()
     var firstIDs = Set<String>()
     public fileprivate(set) var points = 0
-    fileprivate var call = false
-    fileprivate var mutual = false
-    fileprivate var exchanged = false
-    fileprivate var extra = false
+    public fileprivate(set) var call = false
+    public fileprivate(set) var mutual = false
+    public fileprivate(set) var exchanged = false
+    public fileprivate(set) var extra = false
 }
 
 public struct WhispModel: Codable, Sendable {

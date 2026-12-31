@@ -351,7 +351,12 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                 self?.saveCover(image, surroundings: surroundings)
             },
         ) { [weak self] newAvatarImage in
-            self?.setAvatarImage(newAvatarImage)
+            guard let self else { return }
+            if self.usesPhotoCover {
+                self.saveCover(newAvatarImage, surroundings: nil)
+            } else {
+                self.setAvatarImage(newAvatarImage)
+            }
         }
         presentFormSheet(OWSNavigationController(rootViewController: vc), animated: true)
     }
@@ -746,7 +751,9 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         }
     }
 
+    private var updatingProfile = false
     private func updateProfile(onlyAvatar: Bool = false) {
+        guard !updatingProfile, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
 
         // Copy this on the main thread before the asynchronous update.
         let profileValues: ProfileValues = self.profileValues
@@ -762,12 +769,14 @@ class ProfileSettingsViewController: OWSTableViewController2 {
             return
         }
 
+        updatingProfile = true
         // Show an activity indicator to block the UI during the profile upload.
         ModalActivityIndicatorViewController.present(
             fromViewController: self,
             title: CommonStrings.updatingModal,
             canCancel: false,
             asyncBlock: { [self] modal in
+                defer { self.updatingProfile = false }
                 let databaseStorage = SSKEnvironment.shared.databaseStorageRef
                 do {
                     let updatePromise = await databaseStorage.awaitableWrite { tx in
@@ -792,11 +801,14 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                         )
                     }
                     try await updatePromise.awaitable()
+                    let digest = profileValues.avatarData.currentValue.map { Data(SHA256.hash(data: $0)) }
                     await databaseStorage.awaitableWrite { transaction in
                         if case .setTo(let coverData) = profileValues.coverPhotoData.changedValue {
-                            let avatarDigest = profileValues.avatarData.currentValue.map { Data(SHA256.hash(data: $0)) }
+                            if let coverData, coverData != profileValues.coverPhotoData.oldValue {
+                                _ = AppEnvironment.shared.avatarHistoryManager.recordJPEG(coverData, in: .profile, tx: transaction)
+                            }
                             Self.coverStore.setData(coverData, key: Self.coverPhotoKey, transaction: transaction)
-                            Self.coverStore.setData(coverData == nil ? nil : avatarDigest, key: Self.coverAvatarDigestKey, transaction: transaction)
+                            Self.coverStore.setData(coverData == nil ? nil : digest, key: Self.coverAvatarDigestKey, transaction: transaction)
                             Self.coverStore.setData(profileValues.coverBackdropData.currentValue, key: Self.coverBackdropKey, transaction: transaction)
                         }
                         if !onlyAvatar {
@@ -937,7 +949,8 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         return cell
     }
 
-    private func setAvatarImage(_ avatarImage: UIImage?, surroundings: UIImage? = nil) {
+    @discardableResult
+    private func setAvatarImage(_ avatarImage: UIImage?, surroundings: UIImage? = nil) -> Bool {
         AssertIsOnMainThread()
         let avatarData = avatarImage.flatMap { avatarImage in
             // The profile service still uses a square avatar. The standalone cover has its own local copy.
@@ -946,12 +959,17 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                 : avatarImage
             return OWSProfileManager.avatarData(avatarImage: serviceAvatar)
         }
-        guard avatarImage == nil || avatarData != nil else { return }
-        profileValues.coverPhotoData.changedValue = .setTo(usesPhotoCover ? avatarImage?.jpegDataSafe(compressionQuality: 0.92) : nil)
+        let cover = usesPhotoCover ? avatarImage?.jpegDataSafe(compressionQuality: 0.92) : nil
+        guard avatarImage == nil || (avatarData != nil && (!usesPhotoCover || cover != nil)) else {
+            OWSActionSheets.showErrorAlert(message: OWSLocalizedString("CHAT_APPEARANCE_WALLPAPER_ERROR", comment: "Photo could not be rendered."))
+            return false
+        }
+        profileValues.coverPhotoData.changedValue = .setTo(cover)
         profileValues.coverBackdropData.changedValue = .setTo(usesPhotoCover ? surroundings?.jpegDataSafe(compressionQuality: 0.90) : nil)
         profileValues.avatarData.changedValue = .setTo(avatarData)
-        updateTableContents()
+        if usesPhotoCover { updateProfileCover() } else { updateTableContents() }
         updateNavigationItem()
+        return true
     }
 }
 
@@ -1036,8 +1054,8 @@ extension ProfileSettingsViewController: UsernameLinkScanDelegate {
 }
 
 extension ProfileSettingsViewController: PHPickerViewControllerDelegate {
-    private func saveCover(_ image: UIImage, surroundings: UIImage?) {
-        setAvatarImage(image, surroundings: surroundings)
+    private func saveCover(_ image: UIImage?, surroundings: UIImage?) {
+        guard !updatingProfile, setAvatarImage(image, surroundings: surroundings) else { return }
         if profileValues.avatarData.hasUnsavedChanges || profileValues.coverPhotoData.hasUnsavedChanges
             || profileValues.coverBackdropData.hasUnsavedChanges {
             updateProfile(onlyAvatar: true)
@@ -1073,11 +1091,6 @@ extension ProfileSettingsViewController: PHPickerViewControllerDelegate {
                 }
                 let crop = CropScaleImageViewController(srcImage: image, rectangularCropSize: ExperimentalProfileDesign.cropSize) { [weak self] photo, surroundings in
                     guard let self else { return }
-                    DependenciesBridge.shared.db.write { tx in
-                        _ = AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
-                            photo, in: .profile, preservesPhotoAspectRatio: true, tx: tx,
-                        )
-                    }
                     self.saveCover(photo, surroundings: surroundings)
                 }
                 self.presentFullScreen(crop, animated: true)

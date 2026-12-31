@@ -4,13 +4,24 @@ import SignalServiceKit
 
 final class WhispBackdrop: UIView {
     private let glow = CAGradientLayer()
+    private let horizon = CAGradientLayer()
+    private let dusk = CAGradientLayer()
     private var palette = -1
     private var lower = -2
+    private var orb = -2
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         backgroundColor = UIColor(red: 0.026, green: 0.025, blue: 0.055, alpha: 1)
+        dusk.startPoint = CGPoint(x: 0.15, y: 0)
+        dusk.endPoint = CGPoint(x: 0.8, y: 1)
+        dusk.locations = [0, 0.45, 1]
+        layer.addSublayer(dusk)
+        horizon.type = .radial
+        horizon.startPoint = CGPoint(x: 0.5, y: 0.5)
+        horizon.endPoint = CGPoint(x: 1, y: 1)
+        layer.addSublayer(horizon)
         glow.type = .radial
         glow.startPoint = CGPoint(x: 0.5, y: 0.36)
         glow.endPoint = CGPoint(x: 1.03, y: 0.94)
@@ -49,28 +60,40 @@ final class WhispBackdrop: UIView {
         let side = max(bounds.width*1.35, bounds.height*0.88)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        dusk.frame = bounds
+        horizon.frame = CGRect(x: -side * 0.62, y: bounds.height * 0.74 - side/2, width: side, height: side)
         glow.frame = CGRect(x: bounds.midX-side/2, y: bounds.height*0.28-side*0.36, width: side, height: side)
         CATransaction.commit()
     }
     func apply(_ style: WhispStyle) {
-        guard palette != style.color || lower != style.blend else { return }
+        guard palette != style.color || lower != style.blend || orb != style.orb else { return }
+        orb = style.orb
         palette = style.color
         lower = style.blend
         let p = WhispPalette.get(palette)
         let shade = lower < 0 ? p.shade : WhispPalette.get(lower).shade
-        let colors = [p.sky.withAlphaComponent(0.28),p.sky.withAlphaComponent(0.17),
-                      shade.withAlphaComponent(0.075),shade.withAlphaComponent(0)].map { $0.cgColor }
-        if window != nil, !UIAccessibility.isReduceMotionEnabled {
-            let anim = CABasicAnimation(keyPath: "colors")
-            anim.fromValue = glow.presentation()?.colors ?? glow.colors
-            anim.toValue = colors
-            anim.duration = 0.95
-            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            glow.add(anim, forKey: "whispPalette")
-        }
+        let base = UIColor(red: 0.025, green: 0.036, blue: 0.083, alpha: 1)
+        let accent = style.orb < 0 ? p.orb : WhispPalette.get(style.orb).orb
+        let ramps: [(CAGradientLayer, [UIColor])] = [
+            (dusk, [shade.withAlphaComponent(0.34), base, p.body.withAlphaComponent(0.095)]),
+            (glow, [p.light.withAlphaComponent(0.36), p.body.withAlphaComponent(0.21),
+                    p.body.withAlphaComponent(0.065), p.body.withAlphaComponent(0)]),
+            (horizon, [accent.withAlphaComponent(0.16), accent.withAlphaComponent(0.055), accent.withAlphaComponent(0)]),
+        ]
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        glow.colors = colors
+        for (layer, ramp) in ramps {
+            let colors = ramp.map { $0.cgColor }
+            if window != nil, !UIAccessibility.isReduceMotionEnabled {
+                let anim = CABasicAnimation(keyPath: "colors")
+                anim.fromValue = layer.presentation()?.colors ?? layer.colors
+                anim.toValue = colors
+                anim.duration = 0.8
+                anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer.add(anim, forKey: "whispPalette")
+            }
+            layer.colors = colors
+        }
         CATransaction.commit()
     }
 }
@@ -123,6 +146,16 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
     let table = UITableView(frame: .zero, style: .insetGrouped)
     private let hero = UIStackView()
     var sections: [(String?, [Row])] = []
+    private var goal: UIView?
+    func showGoal(_ next: UIView?) {
+        goal?.removeFromSuperview()
+        goal = next
+        if let next {
+            hero.setCustomSpacing(16, after: status)
+            hero.addArrangedSubview(next)
+        }
+        view.setNeedsLayout()
+    }
     var pinned = false
     private var heroHeight: NSLayoutConstraint!
     override func viewDidLoad() {
@@ -159,11 +192,13 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
         table.sectionFooterHeight = 8
         table.contentInsetAdjustmentBehavior = pinned ? .never : .automatic
         table.contentInset.bottom = 24
+        setContentScrollView(table, for: .bottom)
         view.addSubview(table)
         let safe = view.safeAreaLayoutGuide
         setContentScrollView(table, for: .top)
         if #available(iOS 26, *) {
             table.topEdgeEffect.style = .soft
+            table.bottomEdgeEffect.style = .soft
             if pinned {
                 let edge = UIScrollEdgeElementContainerInteraction()
                 edge.scrollView = table
@@ -189,12 +224,16 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
         NSLayoutConstraint.activate([
             table.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             table.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            table.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let available = view.keyboardLayoutGuide.layoutFrame.minY - view.safeAreaInsets.top
+        let keyboardY = view.keyboardLayoutGuide.layoutFrame.minY
+        let covered = max(view.safeAreaInsets.bottom, view.bounds.maxY - keyboardY)
+        let inset = 24 + max(0, covered - (pinned ? 0 : view.safeAreaInsets.bottom))
+        if table.contentInset.bottom != inset { table.contentInset.bottom = inset }
+        let available = keyboardY - view.safeAreaInsets.top
         let compact = pinned && (available < 360 || (traitCollection.preferredContentSizeCategory.isAccessibilityCategory && available < 530))
         let height = pinned ? min(232, max(80, available * 0.29)) : min(288, max(120, view.bounds.height * 0.32))
         if pinned {
@@ -285,7 +324,7 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
         let stack = UIStackView(arrangedSubviews: [copyStack,control])
         let stacked = !(control is UISwitch) && (
             traitCollection.preferredContentSizeCategory.isAccessibilityCategory ||
-            table.bounds.width < 370 || control is UISlider || control is UIProgressView
+            table.bounds.width < 370 || control is UISlider
         )
         stack.axis = stacked ? .vertical : .horizontal
         copyStack.setContentHuggingPriority(UILayoutPriority(248), for: .horizontal)

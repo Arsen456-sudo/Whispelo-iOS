@@ -243,6 +243,9 @@ extension ConversationViewController {
                 }
             }
 
+            if !headerView.whisp.isHidden {
+                barButtons.append(headerView.whispItem)
+            }
             navigationItem.rightBarButtonItems = barButtons
         }
     }

@@ -51,6 +51,12 @@ final class WhispStage {
     private var inkMorph: SCNMorpher?
     private var cachedClip: WhispAsset.Clip?
     private var inkBody = -1
+    private struct Crest {
+        let cap: SCNNode
+        let base: SIMD3<Float>
+        let offsets: [SIMD3<Float>]
+    }
+    private var crests = [Crest]()
     private var orb = -1
     private var impulse = -1
     private var previousStyle: WhispStyle?
@@ -167,7 +173,31 @@ final class WhispStage {
             }
         }
         if inkBody >= 0 {
-            nodes[inkBody].addChildNode(Self.winterTrim())
+            let body = nodes[inkBody]
+            body.addChildNode(Self.winterTrim())
+            let mesh = data.meshes[data.nodes[inkBody].mesh]
+            func vertex(_ points: Data, _ index: Int) -> SIMD3<Float> {
+                points.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                    let offset = index * 12
+                    return SIMD3(bytes.loadUnaligned(fromByteOffset: offset, as: Float.self),
+                                 bytes.loadUnaligned(fromByteOffset: offset + 4, as: Float.self),
+                                 bytes.loadUnaligned(fromByteOffset: offset + 8, as: Float.self))
+                }
+            }
+            // Follow actual mesh vertices, including the asymmetric wave and sleeping morphs.
+            for sign in [Float(-1), Float(1)] {
+                var best = 0
+                var highest = -Float.infinity
+                for index in 0..<(mesh.base.p.count / 12) {
+                    let p = vertex(mesh.base.p, index)
+                    if p.x * sign > 1 && p.y > highest { best = index; highest = p.y }
+                }
+                let cap = Self.snowCap()
+                let base = vertex(mesh.base.p, best)
+                cap.simdPosition = base
+                body.addChildNode(cap)
+                crests.append(Crest(cap: cap, base: base, offsets: mesh.targets.map { vertex($0.p, best) }))
+            }
         }
     }
 
@@ -295,6 +325,13 @@ final class WhispStage {
             }
             if reset || prior?[6] != v[6] || prior?[7] != v[7] || prior?[8] != v[8] || prior?[9] != v[9] {
                 node.simdOrientation = simd_normalize(simd_quatf(ix: v[6], iy: v[7], iz: v[8], r: v[9]))
+            }
+            if id == inkBody {
+                for crest in crests {
+                    var point = crest.base
+                    for k in crest.offsets.indices { point += crest.offsets[k] * v[10+k] }
+                    crest.cap.simdPosition = point
+                }
             }
             if let morph = node.morpher {
                 for k in morph.targets.indices {

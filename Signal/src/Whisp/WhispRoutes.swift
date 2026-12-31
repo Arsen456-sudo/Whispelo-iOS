@@ -31,10 +31,14 @@ extension WhispMotion {
 extension ConversationViewController {
     func startWhispHeader() {
         guard WhispRepository.eligible(thread), !threadViewModel.isBlocked, !threadViewModel.hasPendingMessageRequest else {
-            headerView.whisp.isHidden = true
+            if !headerView.whisp.isHidden {
+                headerView.whisp.isHidden = true
+                headerView.whisp.stop()
+                updateBarButtonItems()
+            }
             return
         }
-        headerView.openWhisp = { [weak self] in
+        headerView.whisp.openDetail = { [weak self] in
             guard let self else { return }
             self.showWhisp(self.thread)
         }
@@ -61,11 +65,16 @@ extension ConversationViewController {
         let icon = headerView.whisp
         guard let model = db.read(block: { WhispRepository.load(key, tx: $0) }),
               model.preferences.header, !model.preferences.hidden else {
+            let wasVisible = !icon.isHidden
             icon.isHidden = true
             icon.stop()
+            if wasVisible { updateBarButtonItems() }
             return
         }
-        icon.isHidden = false
+        if icon.isHidden {
+            icon.isHidden = false
+            updateBarButtonItems()
+        }
         var events = model.preferences.reactions ? model.pending.sorted { $0.rawValue < $1.rawValue } : []
         if visit && Date().timeIntervalSince(model.lastVisit ?? model.created) > 21600 && model.rest(at: Date()) == .idle {
             events.append(.greeting)
@@ -126,11 +135,8 @@ extension ConversationSettingsViewController {
             }
             row.addArrangedSubview(info)
             if let model {
-                caption.text = "Рівень \(model.level) · \(model.rest(at: Date()).title)"
-                let progress = UIProgressView(progressViewStyle: .default)
-                progress.progress = Float(model.fraction)
-                progress.progressTintColor = WhispPalette.get(model.style.color).body
-                info.addArrangedSubview(progress)
+                let remaining = WhispRules.cost(model.level) - model.xp
+                caption.text = "Рівень \(model.level) · До наступного ще \(remaining) XP"
             } else {
                 caption.text = canCreate ? "Створити для цієї розмови" : "Про Whisp у групах"
             }

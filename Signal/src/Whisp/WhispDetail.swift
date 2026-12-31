@@ -4,7 +4,6 @@ import SignalServiceKit
 
 private enum WhispPanel: String, Identifiable, CaseIterable {
     case style = "Зовнішність"
-    case gallery = "Анімації"
     case achievements = "Досягнення"
     case history = "Історія розвитку"
     case info = "Як працює Whisp"
@@ -14,7 +13,6 @@ private enum WhispPanel: String, Identifiable, CaseIterable {
     var icon: String {
         switch self {
         case .style: return "paintpalette"
-        case .gallery: return "play.circle"
         case .achievements: return "rosette"
         case .history: return "clock"
         case .settings: return "slider.horizontal.3"
@@ -87,6 +85,29 @@ final class WhispDetail: WhispList {
         NotificationCenter.default.addObserver(self, selector: #selector(update(_:)), name: WhispRepository.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(update(_:)), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
+    private var midnight: Timer?
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        scheduleReset()
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        midnight?.invalidate()
+        midnight = nil
+    }
+    private func scheduleReset() {
+        midnight?.invalidate()
+        let reset = Date(timeIntervalSince1970: Double(WhispRules.day(Date()) + 1) * 86400)
+        let timer = Timer(fire: reset, interval: 0, target: self, selector: #selector(dayChanged(_:)), userInfo: nil, repeats: false)
+        RunLoop.main.add(timer, forMode: .common)
+        midnight = timer
+    }
+    @objc private func dayChanged(_ timer: Timer) {
+        guard viewIfLoaded?.window != nil else { return }
+        refresh()
+        reload()
+        scheduleReset()
+    }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refresh(first: model == nil && panel == nil)
@@ -105,7 +126,7 @@ final class WhispDetail: WhispList {
             intro.modalPresentationStyle = .fullScreen
             present(intro, animated: true)
             return
-        case .style, .gallery, .info:
+        case .style, .info:
             let studio = WhispStudio(value: model, editing: item == .style, guide: item == .info)
             studio.save = { [weak self] style in
                 guard let self else { return }
@@ -146,6 +167,7 @@ final class WhispDetail: WhispList {
     private func reload() {
         defer { table.reloadData() }
         sections = []
+        showGoal(nil)
         title = panel?.rawValue ?? model?.style.name ?? "Whisp"
         backdrop.apply(model?.style ?? WhispStyle())
         showHero(panel == nil && model?.preferences.hidden != true)
@@ -204,28 +226,111 @@ final class WhispDetail: WhispList {
             ]
         case .achievements:
             sections = [(nil,WhispMilestone.allCases.map { kind in
-                let date = value.history.first { $0.kind == kind }?.date
-                return Row(kind.title, date?.formatted(date: .long,time: .omitted) ?? "Ще не отримано", icon: date == nil ? "lock" : "checkmark.seal")
+                let event = value.history.first { $0.kind == kind }
+                let date = event?.date.formatted(date: .long, time: .omitted)
+                let hint = event.map { self.earned($0) } ?? self.requirement(kind, value)
+                return Row(kind.title, [date, hint].compactMap { $0 }.joined(separator: "\n"),
+                           icon: event == nil ? "lock" : "checkmark.seal.fill")
             })]
         case .history:
             sections = [(nil,value.history.sorted { $0.date > $1.date }.map { Row($0.label,$0.date.formatted(date: .long,time: .omitted),icon: "clock") })]
         default:
-            let members = WhispRepository.members(thread)
-            let count = value.today.number == WhispRules.day(Date()) ? value.today.authors.intersection(members).count : 0
-            let required = WhispRules.threshold(members.count)
-            let progress = UIProgressView(progressViewStyle: .default)
-            progress.accessibilityLabel = "До наступного рівня"
-            progress.progressTintColor = WhispPalette.get(value.style.color).light
-            progress.setProgress(Float(value.fraction), animated: !UIAccessibility.isReduceMotionEnabled)
-            var rows = [Row("Рівень \(value.level) · \(value.total) XP", "До наступного рівня ще \(WhispRules.cost(value.level)-value.xp) XP", control: progress)]
-            if let next = (WhispRules.forms + WhispRules.colors).filter({ $0 > value.level }).min() {
-                let award = WhispRules.forms.firstIndex(of: next).map { formNames[$0] } ?? WhispPalette.get(WhispRules.colors.firstIndex(of: next) ?? 0).name
-                rows.append(Row("На рівні \(next)", award, icon: "sparkles"))
-            }
-            rows.append(Row("Сьогодні · UTC",count >= required ? "Whisp уже отримав енергію від спілкування." : "Взаємна розмова · \(count) із \(required) учасників",icon:"bubble.left.and.bubble.right"))
-            sections = [(notice,rows),(nil,[row(.style),row(.gallery)]),(nil,[row(.achievements),row(.history)]),(nil,[row(.info),row(.settings)])]
+            showGoal(levelGoal(value))
+            sections = [(notice ?? "Завдання на сьогодні", daily(value)),
+                        (nil, [row(.style), row(.achievements), row(.history)]),
+                        (nil, [row(.info), row(.settings)])]
         }
     }
+
+    private func earned(_ moment: WhispMoment) -> String {
+        switch moment.kind {
+        case .birth: return "Створено Whisp і відкрито чотири стартові кольори."
+        case .conversation: return "Ви вперше виконали завдання «Розмова» й отримали 20 XP."
+        case .level: return "Ви набрали 40 XP та перейшли на рівень 2."
+        case .call: return "Ви завершили перший спільний дзвінок і отримали 10 XP."
+        case .evolution: return "Відкрито форму «\(moment.label)». Виберіть її в «Зовнішності»."
+        case .color: return "Відкрито колір «\(moment.label)» для тіла, градієнта й сфери."
+        case .returnVisit: return "Ви відновили розмову після перерви щонайменше на сім діб."
+        case .month, .year: return "Відзнаку за час разом додано до історії Whisp."
+        }
+    }
+
+    private func requirement(_ kind: WhispMilestone, _ value: WhispModel) -> String {
+        let required = WhispRules.threshold(WhispRepository.members(thread).count)
+        switch kind {
+        case .birth: return "Whisp з’явився в цій розмові. Доступні чотири стартові кольори."
+        case .conversation: return "За одну добу UTC щонайменше \(required) різних учасників мають надіслати по повідомленню. Це дає 20 XP."
+        case .call: return "Завершіть дзвінок із співрозмовником у цьому чаті. Перший за добу дає 10 XP."
+        case .level: return "Наберіть перші 40 XP, щоб перейти на рівень 2 та відкрити колір «\(WhispPalette.get(4).name)»."
+        case .evolution: return "На рівні 5 відкриється форма «\(formNames[1])». Її можна вибрати в «Зовнішності»."
+        case .color: return "Перший додатковий колір відкривається на рівні 2. Застосуйте його до тіла, градієнта або сфери."
+        case .returnVisit: return "Після семи повних діб без взаємної розмови знову обміняйтеся повідомленнями. Отримаєте відзнаку в історії."
+        case .month, .year:
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+            let due = calendar.date(byAdding: .month, value: kind == .month ? 1 : 12, to: value.created) ?? value.created
+            return "Відзнака за час разом з’явиться автоматично \(due.formatted(date: .long, time: .short)). Щодня писати не потрібно."
+        }
+    }
+
+    private func daily(_ value: WhispModel) -> [Row] {
+        let members = WhispRepository.members(thread)
+        let required = WhispRules.threshold(members.count)
+        let day = WhispRules.day(Date())
+        let today = value.today.number == day ? value.today : nil
+        let reset = Date(timeIntervalSince1970: Double(day + 1) * 86400)
+        func task(_ title: String, _ text: String, _ authors: Set<String>, _ done: Bool, _ xp: Int) -> Row {
+            let count = authors.intersection(members).count
+            let action = authors.contains("me") ? "Ваша частина виконана. Залишилося дочекатися інших учасників." : text
+            let progress = "Учасників \(min(count, required)) із \(required). "
+            return Row("\(title) · +\(xp) XP", done ? "Виконано, досвід зараховано." : progress + action,
+                       icon: done ? "checkmark.circle.fill" : "circle")
+        }
+        let called = today?.call == true
+        return [
+            Row("Зараховано \(today?.points ?? 0) із 40 XP", "Кожна дія дає досвід раз на добу. Нові завдання о \(reset.formatted(date: .omitted, time: .short)) за місцевим часом (00:00 UTC).", icon: "clock"),
+            task("Розмова", "Надішліть по одному повідомленню в цей чат.", today?.authors ?? [], today?.mutual == true, 20),
+            task("Продовження", "Надішліть щонайменше по два повідомлення за сьогодні.", today?.second ?? [], today?.extra == true, 5),
+            task("Обмін медіа", "Надішліть по фото або відео в цю розмову.", today?.media ?? [], today?.exchanged == true, 5),
+            Row("Дзвінок · +10 XP", called ? "Дзвінок завершено, досвід зараховано." : "Зателефонуйте в цьому чаті. Досвід нарахується після завершення розмови з іншим учасником.",
+                icon: called ? "checkmark.circle.fill" : "phone"),
+        ]
+    }
+
+    private func levelGoal(_ value: WhispModel) -> UIView {
+        let level = value.level
+        let cost = WhispRules.cost(level)
+        let next = (WhispRules.forms + WhispRules.colors).filter { $0 > level }.min()
+        let heading = whispLabel(.headline)
+        heading.text = "До рівня \(level + 1) ще \(cost - value.xp) XP"
+        let reward = whispLabel(.subheadline)
+        reward.textColor = UIColor(white: 0.86, alpha: 1)
+        if let next {
+            var unlocks = [String]()
+            if let form = WhispRules.forms.firstIndex(of: next) { unlocks.append("форму «\(formNames[form])»") }
+            if let color = WhispRules.colors.firstIndex(of: next) { unlocks.append("колір «\(WhispPalette.get(color).name)»") }
+            let remaining = (level..<next).reduce(-value.xp) { $0 + WhispRules.cost($1) }
+            let distance = next == level + 1 ? "" : " Ще \(remaining) XP до нагороди."
+            reward.text = "Рівень \(next) відкриє " + unlocks.joined(separator: " і ") + "." + distance
+        } else {
+            reward.text = "Усі форми й кольори відкрито. Наступний рівень додасть запис в історію."
+        }
+        let ring = WhispLevelRing(value)
+        let numbers = whispLabel(.caption1)
+        numbers.text = "\(value.xp) / \(cost) XP   ·   За весь час \(value.total) XP"
+        let labels = UIStackView(arrangedSubviews: [heading, reward, numbers])
+        labels.axis = .vertical
+        labels.spacing = 6
+        let vertical = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || view.bounds.width < 350
+        for label in [heading, reward, numbers] { label.textAlignment = vertical ? .center : .natural }
+        let stack = UIStackView(arrangedSubviews: [ring, labels])
+        stack.axis = vertical ? .vertical : .horizontal
+        stack.spacing = 14
+        stack.alignment = .center
+        if vertical { labels.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        return stack
+    }
+
     private func change(_ edit: (inout WhispModel) -> Void) {
         if let updated = db.write(block: { WhispRepository.update(key, tx: $0, change: edit) }) {
             model = updated
@@ -264,4 +369,35 @@ final class WhispDetail: WhispList {
         } else if first && value.rest(at: Date()) == .idle { cue = WhispCue(motions: [.curious]) }
         else if activity && value.preferences.reactions { cue = WhispCue(motions: [.messageReaction]) }
     }
+}
+
+
+private final class WhispLevelRing: UIView {
+    init(_ value: WhispModel) {
+        super.init(frame: .zero)
+        widthAnchor.constraint(equalToConstant: 76).isActive = true
+        heightAnchor.constraint(equalToConstant: 76).isActive = true
+        let path = UIBezierPath(arcCenter: CGPoint(x: 38, y: 38), radius: 33,
+                                startAngle: -.pi / 2, endAngle: 1.5 * .pi, clockwise: true)
+        for filled in [false, true] {
+            let arc = CAShapeLayer()
+            arc.path = path.cgPath
+            arc.fillColor = nil
+            arc.lineWidth = 6
+            arc.lineCap = .round
+            arc.strokeColor = (filled ? WhispPalette.get(value.style.color).light : UIColor.white.withAlphaComponent(0.14)).cgColor
+            arc.strokeEnd = filled ? CGFloat(value.fraction) : 1
+            layer.addSublayer(arc)
+        }
+        let number = UILabel(frame: CGRect(x: 10, y: 10, width: 56, height: 56))
+        number.font = .monospacedDigitSystemFont(ofSize: 24, weight: .bold)
+        number.adjustsFontSizeToFitWidth = true
+        number.textAlignment = .center
+        number.text = String(value.level)
+        addSubview(number)
+        isAccessibilityElement = true
+        accessibilityLabel = "Рівень \(value.level)"
+        accessibilityValue = "\(Int(value.fraction * 100))%"
+    }
+    required init?(coder: NSCoder) { nil }
 }

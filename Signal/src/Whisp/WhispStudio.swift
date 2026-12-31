@@ -2,49 +2,13 @@
 import UIKit
 import SignalServiceKit
 
-extension WhispMotion {
-    var explanation: String {
-        switch self {
-        case .birth: return "Зі сфери з’являється Вісп."
-        case .idle: return "Між подіями він дихає й озирається."
-        case .curious: return "Коли ви відкриваєте меню, Вісп нахиляється й придивляється."
-        case .greeting: return "Після кількох годин поза чатом махає відростком."
-        case .messageReaction: return "Вісп повертається до бульбашки нового повідомлення."
-        case .connected: return "Дві точки зустрічаються, коли ви обмінюєтеся повідомленнями."
-        case .happy: return "Іноді просто підстрибує від радості."
-        case .touched: return "Реагує на дотик. Дотики не дають досвіду."
-        case .relaxed: return "Після паузи в меню прикриває очі."
-        case .sleepy: return "Після доби тиші починає позіхати."
-        case .sleeping: return "За три доби засинає. Досвід зберігається."
-        case .deepSleep: return "Після тижня відпочинку тихо дихає."
-        case .awakening: return "Нова взаємна розмова будить Whisp."
-        case .levelUp: return "Коли досвіду достатньо, Вісп підстрибує вгору."
-        case .evolution: return "На рівнях 5, 10, 25, 50 і 100 змінюється форма."
-        case .colorTransition: return "Палітра змінює освітлення й матеріал тіла."
-        case .celebration: return "Відзначає річницю чи повернення після перерви."
-        case .hidden: return "Коли ви приховуєте Whisp, він зберігає прогрес."
-        }
-    }
-}
-
 final class WhispStudio: WhispList {
     private let value: WhispModel?
     private let editingStyle: Bool
     private let guide: Bool
     private var draft: WhispStyle
     private let nameField = UITextField()
-    private var selected: WhispMotion = .idle
     var save: ((WhispStyle) -> Void)?
-    private let examples: [(WhispMotion, String)] = [
-        (.birth, "Whisp живе у конкретній розмові. Це локальна версія без синхронізації з друзями чи іншими пристроями."),
-        (.connected, "За взаємну розмову ви отримуєте 20 XP, за обмін медіа — 5 XP, за дзвінок — 10 XP і за повторний обмін — ще 5 XP. Кожна нагорода доступна раз на добу за UTC."),
-        (.happy, "У групі з трьох достатньо двох учасників, з чотирьох чи п’яти — трьох, до десяти — чотирьох. У більших групах достатньо від п’яти до десяти."),
-        (.evolution, "Рівні відкривають палітри й форми. У розділі зовнішності можна побачити умови для кожного кольору."),
-        (.sleeping, "Без взаємної розмови Whisp засинає. Навіть після довгої паузи всі рівні й кольори залишаються."),
-        (.awakening, "Взаємна розмова пробуджує Whisp. Писати щодня не потрібно."),
-        (.touched, "Для розвитку потрібні час і тип події та ідентифікатори учасників і повідомлень. Текст, фото й аудіо до системи досвіду не потрапляють.")
-    ]
-
     init(value: WhispModel?, editing: Bool, guide: Bool) {
         self.value = value
         self.draft = value?.style ?? WhispStyle()
@@ -86,7 +50,6 @@ final class WhispStudio: WhispList {
         if !draft.name.isEmpty { save?(draft) }
     }
     private func play(_ motion: WhispMotion) {
-        selected = motion
         var pose = value.map { WhispPose($0) } ?? WhispPose()
         if !editingStyle && motion == .colorTransition { draft.color = (draft.color+1)%WhispPalette.all.count }
         pose.style = draft
@@ -137,14 +100,16 @@ final class WhispStudio: WhispList {
     private func rebuild() {
         defer { table.reloadData() }
         if guide {
-            let rows = examples.map { entry in
-                Row(entry.0.title,entry.1,icon:"play.circle") { [weak self] in self?.play(entry.0) }
-            }
             sections = [(nil,[Row("Переглянути знайомство",icon:"book",navigates:true) { [weak self] in
                 let intro = WhispIntroduction(page:0,replay:true)
                 intro.modalPresentationStyle = .fullScreen
                 self?.present(intro,animated:true)
-            }]),("Приклади",rows)]
+            }]), ("Правила", [
+                Row("Досвід у цій розмові", "Щодня до 00:00 UTC можна отримати 40 XP. Завдання та кількість потрібних учасників показано на головному екрані Whisp."),
+                Row("Палітра й форма", "Коли відкриєте колір, виберіть його для тіла, градієнта або сфери в «Зовнішності». Для автоматичної зміни форми виберіть «За рівнем»."),
+                Row("Після перерви", "Прогрес зберігається. Щоб знову розбудити Whisp, обміняйтеся повідомленнями в цій розмові."),
+                Row("Приватність", "Прогрес живе на цьому пристрої. Для підрахунку враховуються час і тип подій, ідентифікатори учасників та повідомлень. Текст і вміст медіа не аналізуються.")
+            ])]
         } else if editingStyle {
             let names = WhispPalette.all.map { $0.name }
             let levels = WhispRules.colors
@@ -170,20 +135,6 @@ final class WhispStudio: WhispList {
             }
             sections = [(nil,[Row("Ім’я",control:nameField)]),("Палітра",[body,blend,orb]),("Образ",[form,atmosphere])]
             updateName()
-        } else {
-            func group(_ motions: [WhispMotion]) -> [Row] {
-                motions.map { motion in
-                    Row(motion.title,motion.explanation,icon:selected == motion ? "arrow.clockwise.circle" : "play.circle") { [weak self] in
-                        self?.play(motion)
-                        self?.rebuild()
-                    }
-                }
-            }
-            sections = [
-                ("Спілкування",group([.greeting,.curious,.touched,.messageReaction,.connected,.happy])),
-                ("Розвиток",group([.birth,.colorTransition,.levelUp,.evolution,.celebration])),
-                ("Відпочинок",group([.idle,.relaxed,.sleepy,.sleeping,.deepSleep,.awakening,.hidden]))
-            ]
         }
     }
 }

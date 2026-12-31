@@ -45,45 +45,91 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
             }
         }
 
-        private var symbol: String {
-            switch self {
-            case .chatList: return "bubble.left"
-            case .contacts: return "person.crop.circle"
-            case .calls: return "phone"
-            case .settings: return "gearshape"
-            }
-        }
-
         // Each pair has identical bounds so selection never changes the item width.
         private static let winterIcons = allCases.map { ($0.artwork(false), $0.artwork(true)) }
         var image: UIImage { Self.winterIcons[rawValue].0 }
         var filled: UIImage { Self.winterIcons[rawValue].1 }
 
         private func artwork(_ selected: Bool) -> UIImage {
-            let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)
-            let name = symbol + (selected ? ".fill" : "")
-            guard let glyph = UIImage(systemName: name, withConfiguration: config) else { return UIImage() }
-            return UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { context in
-                let ratio = 22 / max(glyph.size.width, glyph.size.height)
-                let w = ratio * glyph.size.width, h = ratio * glyph.size.height
-                glyph.withTintColor(.black, renderingMode: .alwaysOriginal)
-                    .draw(in: CGRect(x: 12 - w/2, y: 14 - h/2, width: w, height: h))
-                let cg = context.cgContext
-                cg.translateBy(x: 21, y: 5)
-                cg.setBlendMode(.clear)
-                cg.fillEllipse(in: CGRect(x: -5.5, y: -5.5, width: 11, height: 11))
-                cg.setBlendMode(.normal)
-                cg.setStrokeColor(UIColor.black.cgColor)
-                cg.setLineCap(.round)
-                cg.setLineWidth(1.15)
-                for _ in 0..<6 {
-                    cg.move(to: .zero)
-                    cg.addLine(to: CGPoint(x: 0, y: 4))
-                    cg.move(to: CGPoint(x: -1, y: 3.1))
-                    cg.addLine(to: CGPoint(x: 0, y: 2.2))
-                    cg.addLine(to: CGPoint(x: 1, y: 3.1))
-                    cg.strokePath()
-                    cg.rotate(by: .pi / 3)
+            UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { context in
+                let g = context.cgContext
+                g.setLineCap(.round)
+                g.setLineJoin(.round)
+                g.setLineWidth(1.75)
+                g.setStrokeColor(UIColor.black.cgColor)
+                g.setFillColor(UIColor.black.cgColor)
+                func line(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) {
+                    g.move(to: CGPoint(x: a, y: b))
+                    g.addLine(to: CGPoint(x: c, y: d))
+                    g.strokePath()
+                }
+                func finish() { g.drawPath(using: selected ? .fillStroke : .stroke) }
+                func cut() { g.setBlendMode(selected ? .clear : .normal) }
+                switch self {
+                case .chatList:
+                    g.move(to: CGPoint(x: 3, y: 10))
+                    g.addQuadCurve(to: CGPoint(x: 8, y: 5), control: CGPoint(x: 3, y: 5))
+                    g.addLine(to: CGPoint(x: 18, y: 5))
+                    g.addQuadCurve(to: CGPoint(x: 23, y: 10), control: CGPoint(x: 23, y: 5))
+                    g.addLine(to: CGPoint(x: 23, y: 16))
+                    g.addQuadCurve(to: CGPoint(x: 18, y: 21), control: CGPoint(x: 23, y: 21))
+                    g.addLine(to: CGPoint(x: 12, y: 21))
+                    g.addLine(to: CGPoint(x: 6, y: 24))
+                    g.addLine(to: CGPoint(x: 6, y: 20))
+                    g.addQuadCurve(to: CGPoint(x: 3, y: 16), control: CGPoint(x: 3, y: 20))
+                    g.closePath()
+                    finish()
+                    g.fillEllipse(in: CGRect(x: 5, y: 2, width: 10, height: 5))
+                    g.fillEllipse(in: CGRect(x: 12, y: 3, width: 9, height: 6))
+                    cut()
+                    line(8, 12, 18, 12)
+                    line(8, 16, 14, 16)
+                case .contacts:
+                    g.addEllipse(in: CGRect(x: 8, y: 5, width: 10, height: 10))
+                    finish()
+                    g.addArc(center: CGPoint(x: 13, y: 8), radius: 5.7, startAngle: .pi, endAngle: 2 * .pi, clockwise: false)
+                    g.fillPath()
+                    g.fillEllipse(in: CGRect(x: 16, y: 0.5, width: 4, height: 4))
+                    line(6, 8, 20, 8)
+                    g.move(to: CGPoint(x: 4, y: 23))
+                    g.addCurve(to: CGPoint(x: 22, y: 23), control1: CGPoint(x: 4, y: 15), control2: CGPoint(x: 22, y: 15))
+                    g.closePath()
+                    finish()
+                    cut()
+                    if selected { line(8.3, 8, 17.7, 8) }
+                case .calls:
+                    g.move(to: CGPoint(x: 4, y: 3))
+                    g.addLine(to: CGPoint(x: 8, y: 3))
+                    g.addLine(to: CGPoint(x: 11, y: 9))
+                    g.addLine(to: CGPoint(x: 8, y: 12))
+                    g.addQuadCurve(to: CGPoint(x: 14, y: 18), control: CGPoint(x: 10, y: 16))
+                    g.addLine(to: CGPoint(x: 17, y: 15))
+                    g.addLine(to: CGPoint(x: 23, y: 18))
+                    g.addLine(to: CGPoint(x: 23, y: 22))
+                    g.addCurve(to: CGPoint(x: 4, y: 3), control1: CGPoint(x: 20, y: 28), control2: CGPoint(x: -2, y: 7))
+                    g.closePath()
+                    finish()
+                    line(15, 5, 22, 9)
+                    line(15, 9, 22, 5)
+                    line(18.5, 6, 18.5, 11)
+                    cut()
+                    line(4, 8, 8, 6)
+                    line(18, 22, 20, 18)
+                case .settings:
+                    g.translateBy(x: 13, y: 13)
+                    for i in 0..<8 {
+                        let angle = CGFloat(i) * .pi / 4
+                        for (offset, r) in [(-0.39, 8.1), (-0.17, 9.0), (0.0, 11.7), (0.17, 9.0)] {
+                            let t = angle + CGFloat(offset)
+                            let p = CGPoint(x: cos(t) * CGFloat(r), y: sin(t) * CGFloat(r))
+                            if i == 0 && offset < -0.3 { g.move(to: p) } else { g.addLine(to: p) }
+                        }
+                    }
+                    g.closePath()
+                    finish()
+                    cut()
+                    g.addEllipse(in: CGRect(x: -4, y: -4, width: 8, height: 8))
+                    finish()
                 }
             }.withRenderingMode(.alwaysTemplate)
         }
@@ -285,6 +331,7 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
                 tabIconAnimator.stop()
             }
             selectedIndex = newValue.rawValue
+            WinterSnow.navigationChanged()
             if #available(iOS 18, *) { updateWinterIcons(active: newValue) }
         }
     }
@@ -1216,6 +1263,7 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
         }
         tabIconAnimator.stop()
         updateWinterIcons(active: tab)
+        WinterSnow.navigationChanged()
         if #available(iOS 26, *) {
             tabIconAnimator.animateArtwork(selectedTab.image, tab: tab, in: tabBar)
             return

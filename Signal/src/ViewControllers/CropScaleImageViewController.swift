@@ -529,20 +529,28 @@ class CropScaleImageViewController: OWSViewController {
         dismiss(animated: true, completion: nil)
     }
 
+    private var finishingCrop = false
+
     private func donePressed() {
-        let successCompletion = self.successCompletion
-        dismiss(animated: true, completion: {
-            guard let dstImage = self.generateDstImage() else {
-                return
-            }
-            successCompletion(dstImage, self.usesRectangularFrame ? self.generateSurroundingImage() : nil)
-        })
+        guard !finishingCrop, !isBeingDismissed, presentedViewController == nil else { return }
+        finishingCrop = true
+        guard let image = generateDstImage() else {
+            finishingCrop = false
+            OWSActionSheets.showErrorAlert(message: OWSLocalizedString("CHAT_APPEARANCE_WALLPAPER_ERROR", comment: "Photo could not be rendered."))
+            return
+        }
+        let surroundings = usesRectangularFrame ? autoreleasepool { generateSurroundingImage() } : nil
+        let callback = successCompletion
+        dismiss(animated: true) {
+            callback(image, surroundings)
+        }
     }
 
     // MARK: - Output
 
     private func generateSurroundingImage() -> UIImage? {
-        guard let pixels = srcImage.cgImage, srcImageSizePoints.width > 0 else { return nil }
+        guard let pixels = srcImage.cgImage, srcImageSizePoints.width > 0,
+              imageScale.isFinite, imageScale > 0 else { return nil }
         let scale = CGFloat(pixels.width) / srcImageSizePoints.width
         let bounds = CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height)
         let visible = CGRect(
@@ -562,29 +570,31 @@ class CropScaleImageViewController: OWSViewController {
         guard let region, region.width >= 3, region.height >= 3,
               let crop = pixels.cropping(to: region.integral.intersection(bounds)) else { return nil }
         // Only a blurred texture is needed outside the saved crop.
-        guard let texture = UIImage(cgImage: crop).resized(maxDimensionPixels: 160) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let size = CGSize(width: 144, height: 96)
+        let texture = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            UIImage(cgImage: crop).draw(in: CGRect(origin: .zero, size: size))
+        }
         return try? texture.withGaussianBlur(radius: 12)
     }
 
     func generateDstImage() -> UIImage? {
-        let hasAlpha = false
-        let dstScale: CGFloat = 1.0 // The size is specified in pixels, not in points.
-        UIGraphicsBeginImageContextWithOptions(dstSizePixels, !hasAlpha, dstScale)
-
-        guard let context = UIGraphicsGetCurrentContext() else {
-            owsFailDebug("could not generate dst image.")
-            return nil
+        guard imageScale.isFinite, imageScale > 0,
+              srcDefaultCropSizePoints.width > 0, srcDefaultCropSizePoints.height > 0,
+              dstSizePixels.width.isFinite, dstSizePixels.height.isFinite,
+              dstSizePixels.width >= 1, dstSizePixels.height >= 1 else { return nil }
+        let target = imageRenderRect(forDstSize: dstSizePixels)
+        guard target.origin.x.isFinite, target.origin.y.isFinite, target.width.isFinite,
+              target.height.isFinite, !target.isEmpty else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: dstSizePixels, format: format).image { context in
+            context.cgContext.interpolationQuality = .high
+            srcImage.draw(in: target)
         }
-        context.interpolationQuality = .high
-
-        let imageViewFrame = imageRenderRect(forDstSize: dstSizePixels)
-        srcImage.draw(in: imageViewFrame)
-
-        guard let scaledImage = UIGraphicsGetImageFromCurrentImageContext() else {
-            owsFailDebug("could not generate dst image.")
-            return nil
-        }
-        UIGraphicsEndImageContext()
-        return scaledImage
     }
 }

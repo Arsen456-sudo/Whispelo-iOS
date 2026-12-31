@@ -16,7 +16,11 @@ class ConversationHeaderView: UIView {
     weak var delegate: ConversationHeaderViewDelegate?
 
     let whisp = WhispCanvas()
-    var openWhisp: (() -> Void)?
+    lazy var whispItem: UIBarButtonItem = {
+        let item = UIBarButtonItem(customView: whisp)
+        if #available(iOS 26, *) { item.hidesSharedBackground = true }
+        return item
+    }()
 
     var titleIcon: UIImage? {
         get {
@@ -105,13 +109,12 @@ class ConversationHeaderView: UIView {
 
         whisp.compact = true
         whisp.isHidden = true
-        whisp.isUserInteractionEnabled = false
-        whisp.openDetail = { [weak self] in self?.openWhisp?() }
-        let width = whisp.widthAnchor.constraint(equalToConstant: 36)
+        whisp.isUserInteractionEnabled = true
+        let width = whisp.widthAnchor.constraint(equalToConstant: 48)
         width.priority = .defaultHigh
         width.isActive = true
-        whisp.heightAnchor.constraint(equalTo: whisp.widthAnchor).isActive = true
-        let rootStack = UIStackView(arrangedSubviews: [avatarView, textRows, whisp])
+        whisp.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        let rootStack = UIStackView(arrangedSubviews: [avatarView, textRows])
         rootStack.isLayoutMarginsRelativeArrangement = true
         rootStack.axis = .horizontal
         rootStack.alignment = .center
@@ -208,10 +211,6 @@ class ConversationHeaderView: UIView {
             return
         }
 
-        if !whisp.isHidden, whisp.bounds.insetBy(dx: -4, dy: -4).contains(tapGesture.location(in: whisp)) {
-            openWhisp?()
-            return
-        }
         if avatarView.bounds.contains(tapGesture.location(in: avatarView)) {
             delegate.didTapConversationHeaderViewAvatar(self)
             return

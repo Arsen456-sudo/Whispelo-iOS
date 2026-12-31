@@ -102,25 +102,23 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
     }
 
     private func didTapDone() {
-        defer { dismiss(animated: true) }
-
-        guard case .new(let model) = state else {
-            return owsFailDebug("Tried to tap done in unexpected state")
-        }
-
+        guard case .new(let model) = state, !isBeingDismissed, !loadingPhoto else { return }
+        let avatar: UIImage?
         if let model {
+            guard let image = image(for: model, diameterPixels: OWSProfileManager.maxAvatarDiameterPixels) else {
+                OWSActionSheets.showErrorAlert(message: OWSLocalizedString("CHAT_APPEARANCE_WALLPAPER_ERROR", comment: "Photo could not be rendered."))
+                return
+            }
+            avatar = image
             DependenciesBridge.shared.db.asyncWrite { [context] tx in
                 AppEnvironment.shared.avatarHistoryManager.touchedModel(model, in: context, tx: tx)
             }
-            guard let newAvatar = image(for: model, diameterPixels: OWSProfileManager.maxAvatarDiameterPixels) else {
-                owsFailDebug("Failed to generate new avatar.")
-                return
-            }
-            avatarChangeCallback(newAvatar)
         } else {
-            // Avatar was cleared.
-            avatarChangeCallback(nil)
+            avatar = nil
         }
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        let callback = avatarChangeCallback
+        dismiss(animated: true) { callback(avatar) }
     }
 
     override func topHeader() -> UIView? {
@@ -524,10 +522,12 @@ class AvatarSettingsViewController: OWSTableViewController2, UIImagePickerContro
         if self.preservesPhotoAspectRatio {
             let crop = CropScaleImageViewController(srcImage: originalImage, rectangularCropSize: ExperimentalProfileDesign.cropSize) { [weak self] photo, surroundings in
                 guard let self else { return }
-                DependenciesBridge.shared.db.write { tx in
-                    _ = AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
-                        photo, in: self.context, preservesPhotoAspectRatio: true, tx: tx,
-                    )
+                if self.onCropSaved == nil {
+                    DependenciesBridge.shared.db.write { tx in
+                        _ = AppEnvironment.shared.avatarHistoryManager.recordModelForImage(
+                            photo, in: self.context, preservesPhotoAspectRatio: true, tx: tx,
+                        )
+                    }
                 }
                 self.dismiss(animated: true) { [onCropSaved = self.onCropSaved, avatarChangeCallback = self.avatarChangeCallback] in
                     if let onCropSaved {

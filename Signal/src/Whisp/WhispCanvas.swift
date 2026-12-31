@@ -419,7 +419,8 @@ final class WhispCanvas: UIView {
                 path.stroke()
                 // Match the seasonal silhouette in the micro badge and non-SceneKit fallback.
                 g.saveGState()
-                g.translateBy(x: 40, y: 46 + left)
+                g.translateBy(x: 100, y: 76)
+                g.scaleBy(x: 0.92, y: 0.78)
                 let hat = UIBezierPath()
                 hat.move(to: CGPoint(x: -20, y: 0))
                 hat.addCurve(to: CGPoint(x: -30, y: -15), controlPoint1: CGPoint(x: -19, y: -16),
@@ -432,6 +433,8 @@ final class WhispCanvas: UIView {
                 ellipse(-30, -15, 7, 7, .white)
                 ellipse(0, 0, 23, 6, .white)
                 g.restoreGState()
+                ellipse(40, 42 + left, 16, 5, .white)
+                ellipse(50, 45 + left, 9, 4, .white)
                 ellipse(160, 42 + right, 16, 5, .white)
                 ellipse(150, 45 + right, 9, 4, .white)
                 let blinkAt = (m == .messageReaction || m == .greeting) ? machine.start + 0.09 : nextBlink
