@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import SignalServiceKit
 import SignalUI
-import SwiftUI
 import UIKit
 
 extension WhispMotion {
@@ -148,7 +147,7 @@ extension ConversationSettingsViewController {
 
 extension UIViewController {
     fileprivate func showWhisp(_ thread: TSThread) {
-        let screen = UIHostingController(rootView: WhispDetail(thread: thread))
+        let screen = WhispDetail(thread: thread)
         screen.title = "Whisp"
         screen.navigationItem.largeTitleDisplayMode = .never
         screen.hidesBottomBarWhenPushed = true
@@ -162,7 +161,7 @@ extension ChatListViewController {
               navigationController?.topViewController === self, UIApplication.shared.applicationState == .active else { return }
         let page = DependenciesBridge.shared.db.read { WhispRepository.page($0) }
         guard (0...6).contains(page) else { return }
-        let controller = UIHostingController(rootView: WhispIntroduction(page: page, replay: false))
+        let controller = WhispIntroduction(page: page, replay: false)
         controller.modalPresentationStyle = .fullScreen
         present(controller, animated: true)
     }

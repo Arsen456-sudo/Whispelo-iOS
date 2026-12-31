@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import UIKit
-import SwiftUI
+
 import SignalServiceKit
 
 struct WhispPalette {
@@ -57,27 +57,6 @@ struct WhispCue: Equatable {
     var replay = false
 }
 
-struct WhispCharacter: View {
-    var pose: WhispPose
-    var cue = WhispCue()
-    var paused = false
-    @State private var visible = false
-    var body: some View {
-        WhispSurface(pose: pose, cue: cue, running: visible && !paused)
-            .onAppear { visible = true }
-            .onDisappear { visible = false }
-    }
-}
-
-private struct WhispSurface: UIViewRepresentable {
-    let pose: WhispPose
-    let cue: WhispCue
-    let running: Bool
-    func makeUIView(context: Context) -> WhispCanvas { WhispCanvas() }
-    func updateUIView(_ view: WhispCanvas, context: Context) { view.active = running; view.configure(pose, cue) }
-    static func dismantleUIView(_ view: WhispCanvas, coordinator: ()) { view.stop() }
-}
-
 @MainActor
 private final class WhispDriver: NSObject {
     weak var canvas: WhispCanvas?
@@ -109,6 +88,33 @@ final class WhispCanvas: UIView {
     private var nextMood = 10.0
     private var low = ProcessInfo.processInfo.isLowPowerModeEnabled
     private var reduced = UIAccessibility.isReduceMotionEnabled
+    private var stage: WhispStage?
+    private var exitTime: Double?
+    var preview = false
+    var onState: ((WhispMotion) -> Void)?
+    private var settleUntil = 0.0
+    private var displayed: WhispMotion?
+    private func renderStage() {
+        guard !micro, window != nil, active else { return }
+        if stage == nil, pose.rest != .hidden, !isHidden {
+            stage = WhispStage(compact: compact)
+            if let renderer = stage?.view { addSubview(renderer) }
+        }
+        guard let stage else { return }
+        let side = min(bounds.width, bounds.height)
+        stage.view.frame = CGRect(x: bounds.midX-side/2, y: bounds.midY-side/2, width: side, height: side)
+        let motion = exitTime == nil ? machine.current : WhispMotion.hidden
+        if motion != displayed {
+            settleUntil = t + 0.4
+            displayed = motion
+            accessibilityValue = motion.title
+            onState?(motion)
+        }
+        stage.view.isHidden = pose.rest == .hidden || (exitTime.map { t-$0 >= 1.4 } ?? false)
+        if !stage.view.isHidden {
+            stage.update(pose, motion: motion, since: exitTime ?? machine.start, time: t, reduced: reduced, compact: compact, touch: touchX)
+        }
+    }
     var micro = false
     var compact = false
     var openDetail: (() -> Void)?
@@ -150,10 +156,12 @@ final class WhispCanvas: UIView {
                 ancestor = node.superview
             }
         }
+        renderStage()
         refresh()
     }
     override func layoutSubviews() {
         super.layoutSubviews()
+        renderStage()
         if !micro && clock == nil && isOnScreen { refresh() }
         setNeedsDisplay()
     }
@@ -169,7 +177,7 @@ final class WhispCanvas: UIView {
         reduced = UIAccessibility.isReduceMotionEnabled
         guard window != nil, active, !micro, pose.rest != .hidden, !isHidden,
               UIApplication.shared.applicationState == .active,
-              (!compact && !reduced) || machine.current.duration > 0 || t - transition < 1 else { stop(); return }
+              (!compact && !reduced) || machine.current.duration > 0 || t - transition < 1 || t < settleUntil else { stop(); return }
         if clock == nil {
             let driver = WhispDriver()
             driver.canvas = self
@@ -178,7 +186,7 @@ final class WhispCanvas: UIView {
             link.add(to: .main, forMode: .common)
             clock = link
         }
-        let fps: Float = low || reduced ? 24 : (compact ? 30 : 60)
+        let fps: Float = low || reduced ? 24 : 30
         clock?.preferredFrameRateRange = CAFrameRateRange(minimum: min(20, fps), maximum: fps, preferred: fps)
     }
 
@@ -191,6 +199,9 @@ final class WhispCanvas: UIView {
         pose = value
         if !initialized { sleep = depth(value.rest) }
         initialized = true
+        if cue.id != cueID {
+            exitTime = preview && cue.motions.contains(.hidden) ? t : nil
+        }
         if cue.id != cueID && cue.replay { machine = WhispStateMachine(); sleep = depth(value.rest) }
         machine.rest(value.rest, at: t)
         if cue.id != cueID {
@@ -201,6 +212,7 @@ final class WhispCanvas: UIView {
             accessibilityLabel = pose.style.name
             accessibilityValue = pose.rest.title
         }
+        renderStage()
         setNeedsDisplay()
         refresh()
     }
@@ -212,6 +224,7 @@ final class WhispCanvas: UIView {
     override func accessibilityActivate() -> Bool {
         if compact { openDetail?(); return true }
         guard !compact, !micro, machine.current.duration == 0 else { return false }
+        exitTime = nil
         touchedAt = t
         machine.play(.touched, at: t)
         if pose.haptic { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
@@ -233,16 +246,17 @@ final class WhispCanvas: UIView {
             nextLook = t + .random(in: 3...8)
             target = .random(in: -1...1)
         }
-        if !compact && !reduced && machine.base == .idle && t > nextMood {
+        if !preview && !compact && !reduced && machine.base == .idle && t > nextMood {
             nextMood = t + .random(in: 9...23)
             if t - touchedAt > 40 { machine.rest(.relaxed, at: t) }
             else { machine.play(Bool.random() ? .curious : .happy, at: t) }
         }
-        if machine.base == .relaxed && t - touchedAt < 1 { machine.rest(.idle, at: t) }
+        if !preview && machine.base == .relaxed && t - touchedAt < 1 { machine.rest(.idle, at: t) }
         gaze += (target - gaze) * min(1, dt * 5)
         sleep += (depth(machine.base) - sleep) * min(1, dt * 3)
-        setNeedsDisplay()
-        if (compact || reduced) && machine.current.duration == 0 && t - transition >= 1 { stop() }
+        renderStage()
+        if stage == nil { setNeedsDisplay() }
+        if (compact || reduced) && machine.current.duration == 0 && t - transition >= 1 && t >= settleUntil { stop() }
     }
 
     // 200-unit coordinates shared with Brand/Whisp.svg. Only the cubic
@@ -267,6 +281,7 @@ final class WhispCanvas: UIView {
     }
 
     override func draw(_ rect: CGRect) {
+        guard stage == nil else { return }
         guard let g = UIGraphicsGetCurrentContext(), pose.rest != .hidden else { return }
         let scale = min(bounds.width, bounds.height) / 200
         g.translateBy(x: bounds.midX - 100 * scale, y: bounds.midY - 100 * scale)

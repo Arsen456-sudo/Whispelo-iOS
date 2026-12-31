@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import SwiftUI
 import SignalServiceKit
+import UIKit
 
-struct WhispIntroduction: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.layoutDirection) private var direction
-    @State private var page: Int
-    @State private var pose = WhispPose()
-    @State private var cue = WhispCue()
-    @State private var step = 0
-    @State private var closing = false
-    let replay: Bool
-    private let copy = [
+final class WhispIntroduction: UIViewController {
+    private let replay: Bool
+    private var page: Int
+    private var closing = false
+    private var pose = WhispPose()
+    private var task: Task<Void,Never>?
+    private var reduced: Bool { UIAccessibility.isReduceMotionEnabled }
+    private let canvas = WhispCanvas()
+    private let backdrop = WhispBackdrop()
+    private let heading = whispLabel(.title1)
+    private let bodyText = whispLabel(.body)
+    private let pages = UIPageControl()
+    private let scroll = UIScrollView()
+    private let demo = UIStackView()
+    private lazy var nextButton = whispButton("Далі",primary:true) { [weak self] in self?.advance() }
+    private lazy var back = whispButton("Назад") { [weak self] in
+        guard let self else { return }
+        self.show(self.page-1)
+    }
+    private lazy var skip = whispButton(replay ? "Закрити" : "Пропустити") { [weak self] in self?.finish(false) }
+    private let pagesText = [
         ("Знайомся, це Whisp.", "Маленька жива істота, яка з’являється у ваших розмовах і розвивається разом із вами."),
         ("Спілкуйтеся. Розвивайтеся разом.", "Коли ви обмінюєтеся повідомленнями, Whisp отримує енергію. З кожною спільною взаємодією він поступово розвивається."),
         ("Відпочивайте, коли хочете.", "Не потрібно писати щодня. Якщо ви зробите перерву, Whisp просто засне. Увесь ваш прогрес залишиться з вами."),
@@ -22,163 +32,182 @@ struct WhispIntroduction: View {
         ("Готовий оживити свої розмови?", "Ви самі вибираєте чати в їхніх профілях. Поки що Whisp зберігається лише на цьому пристрої. Інші учасники його не бачать.")
     ]
 
+
     init(page: Int, replay: Bool) {
-        _page = State(initialValue: page)
+        self.page = min(6,max(0,page))
         self.replay = replay
+        super.init(nibName: nil,bundle: nil)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        overrideUserInterfaceStyle = .dark
+        isModalInPresentation = !replay
+        backdrop.frame = view.bounds
+        backdrop.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        view.addSubview(backdrop)
+        canvas.preview = true
+        let bar = UIStackView(arrangedSubviews:[back,UIView(),skip])
+        let footer = UIStackView(arrangedSubviews:[pages,nextButton])
+        footer.axis = .vertical
+        footer.spacing = 8
+        let content = UIStackView(arrangedSubviews:[canvas,heading,bodyText,demo])
+        content.axis = .vertical
+        content.spacing = 16
+        demo.alignment = .center
+        demo.distribution = .equalSpacing
+        bodyText.textColor = .secondaryLabel
+        pages.numberOfPages = pagesText.count
+        pages.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.show(self.pages.currentPage)
+        }, for: .valueChanged)
+        for item in [bar,scroll,footer] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(item)
+        }
+        content.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(content)
+        let safe = view.safeAreaLayoutGuide
+        let frame = scroll.frameLayoutGuide
+        let guide = scroll.contentLayoutGuide
+        let width = bar.widthAnchor.constraint(equalTo: safe.widthAnchor,constant:-44)
+        width.priority = .defaultHigh
+        let height = canvas.heightAnchor.constraint(equalTo:safe.heightAnchor,multiplier:0.36)
+        height.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            width, height, bar.widthAnchor.constraint(lessThanOrEqualToConstant:520),
+            bar.centerXAnchor.constraint(equalTo:safe.centerXAnchor),
+            bar.topAnchor.constraint(equalTo:safe.topAnchor,constant:6),
+            footer.leadingAnchor.constraint(equalTo:bar.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo:bar.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-12),
+            scroll.leadingAnchor.constraint(equalTo:bar.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo:bar.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo:bar.bottomAnchor,constant:4),
+            scroll.bottomAnchor.constraint(equalTo:footer.topAnchor,constant:-4),
+            content.topAnchor.constraint(equalTo:guide.topAnchor,constant:8),
+            content.bottomAnchor.constraint(equalTo:guide.bottomAnchor,constant:-14),
+            content.leadingAnchor.constraint(equalTo:guide.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo:guide.trailingAnchor),
+            content.widthAnchor.constraint(equalTo:frame.widthAnchor),
+            canvas.heightAnchor.constraint(greaterThanOrEqualToConstant:145),
+            canvas.heightAnchor.constraint(lessThanOrEqualToConstant:340)
+        ])
+        for direction in [UISwipeGestureRecognizer.Direction.left,.right] {
+            let swipe = UISwipeGestureRecognizer(target:self,action:#selector(swiped(_:)))
+            swipe.direction = direction
+            view.addGestureRecognizer(swipe)
+        }
+        show(page)
+    }
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        task?.cancel()
+        canvas.active = false
+    }
+    @objc private func swiped(_ swipe: UISwipeGestureRecognizer) {
+        let forward = (swipe.direction == .left) != (view.effectiveUserInterfaceLayoutDirection == .rightToLeft)
+        show(page + (forward ? 1 : -1))
+    }
+    private func advance() {
+        if page == 6 { finish(!replay) } else { show(page+1) }
     }
 
-    var body: some View {
-        GeometryReader { proxy in
-            VStack(spacing: 12) {
-                HStack {
-                    if page > 0 { Button("Назад") { page -= 1 }.frame(minHeight: 44) }
-                    Spacer()
-                    Button(replay ? "Закрити" : "Пропустити") { finish(false) }.frame(minHeight: 44)
-                }
-                ScrollView {
-                    VStack(spacing: 14) {
-                        WhispCharacter(pose: pose, cue: cue)
-                            .frame(height: max(142, min(275, proxy.size.height * 0.35)))
-                            .scaleEffect(reduced ? 1 : (page == 4 ? 0.78 : page == 6 ? 1.06 : 1))
-                            .offset(y: reduced ? 0 : (page == 2 ? 10 : 0))
-                            .animation(reduced ? nil : .easeInOut(duration: 0.55), value: page)
-                        demonstration
-                        VStack(spacing: 12) {
-                            Text(copy[page].0).font(.title.bold()).accessibilityAddTraits(.isHeader)
-                            Text(copy[page].1).foregroundColor(.secondary)
-                        }
-                        .id(page)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .transition(.opacity)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                HStack(spacing: 7) {
-                    ForEach(copy.indices, id: \.self) { i in
-                        Capsule().fill(Color.primary.opacity(page == i ? 0.9 : 0.18))
-                            .frame(width: page == i ? 20 : 7,height: 7)
-                    }
-                }.accessibilityElement(children: .ignore).accessibilityLabel("Крок \(page+1) з 7")
-                Button {
-                    if page < 6 { page += 1 } else { finish(!replay) }
-                } label: {
-                    Text(page < 6 ? "Далі" : (replay ? "Готово" : "Увімкнути Whisp"))
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 36)
-                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                if page == 6 && !replay { Button("Можливо, пізніше") { finish(false) }.frame(minHeight: 44) }
+    private func show(_ index: Int) {
+        guard !closing, pagesText.indices.contains(index) else { return }
+        task?.cancel()
+        if !replay && index != page {
+            DependenciesBridge.shared.db.write { WhispRepository.setPage(index,tx:$0) }
+        }
+        page = index
+        pages.currentPage = page
+        back.isHidden = page == 0
+        skip.configuration?.title = replay ? "Закрити" : (page == 6 ? "Можливо, пізніше" : "Пропустити")
+        nextButton.configuration?.title = page < 6 ? "Далі" : (replay ? "Готово" : "Увімкнути Whisp")
+        scroll.setContentOffset(.zero,animated:false)
+        for label in [heading,bodyText] {
+            UIView.transition(with:label,duration:reduced ? 0 : 0.26,options:[.transitionCrossDissolve,.beginFromCurrentState]) {
+                label.text = label === self.heading ? self.pagesText[index].0 : self.pagesText[index].1
             }
-            .disabled(closing)
-            .frame(maxWidth: 540)
-            .padding(.horizontal, 24).padding(.bottom, 14)
-            .frame(maxWidth: .infinity)
-            .background(LinearGradient(colors: [Color(uiColor: WhispPalette.get(pose.style.color).sky).opacity(0.23),
-                                                Color.purple.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-            .animation(reduced ? nil : .easeInOut(duration: 0.35), value: page)
-            .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { drag in
-                let dx = drag.translation.width * (direction == .rightToLeft ? -1 : 1)
-                guard !closing, abs(dx) > 60, abs(dx) > abs(drag.translation.height) else { return }
-                page = max(0, min(6, page + (dx < 0 ? 1 : -1)))
-            })
         }
-        .interactiveDismissDisabled(!replay)
-        .onChange(of: page) { index in
-            guard !replay, !closing else { return }
-            DependenciesBridge.shared.db.write { WhispRepository.setPage(index, tx: $0) }
-        }
-        .task(id: page) { await animatePage() }
-    }
-
-    @ViewBuilder private var demonstration: some View {
-        switch page {
-        case 1:
-            VStack(spacing: 8) {
-                HStack {
-                    Label("Привіт!", systemImage: "person.circle").opacity(step > 0 ? 1 : 0)
-                    Spacer()
-                    Label("Вітаю!", systemImage: "person.circle.fill").opacity(step > 1 ? 1 : 0)
+        for child in demo.arrangedSubviews { child.removeFromSuperview() }
+        demo.isHidden = false
+        if page == 3 {
+            for i in 0..<4 {
+                let p = WhispPalette.get(i)
+                let button = whispButton("") { [weak self] in
+                    self?.task?.cancel()
+                    self?.chooseColor(i)
                 }
-                ProgressView(value: step > 1 ? 0.75 : 0.25).animation(reduced ? nil : .easeInOut, value: step)
-            }.padding(.horizontal, 22)
-        case 2: Text("Рівень 2 · 60 XP").font(.headline).monospacedDigit()
-        case 3:
-            HStack {
-                ForEach(0..<4, id: \.self) { i in
-                    Button {
-                        step = 9
-                        pose.style.color = i
-                        cue = WhispCue(motions: [.colorTransition])
-                    } label: {
-                        Circle().fill(Color(uiColor: WhispPalette.get(i).body))
-                            .frame(width: 32,height: 32)
-                            .overlay(Image(systemName: "checkmark").foregroundColor(.white).opacity(i == pose.style.color ? 1 : 0))
-                            .frame(width: 44,height: 44)
-                    }.accessibilityLabel(WhispPalette.get(i).name)
-                }
+                button.accessibilityLabel = p.name
+                button.configuration?.image = UIImage(systemName:"circle.fill")?.withTintColor(p.body,renderingMode:.alwaysOriginal)
+                demo.addArrangedSubview(button)
             }
-        case 4:
-            HStack(spacing: 24) {
-                Label("2 із 2", systemImage: "person.2")
-                Label("4 із 8", systemImage: "person.3")
-            }.font(.headline)
-        default: EmptyView()
-        }
-    }
-
-    @MainActor private func animatePage() async {
-        step = 0
+        } else if page == 1 || page == 2 || page == 4 {
+            let label = whispLabel(.headline)
+            label.text = page == 1 ? "Привіт!     ·     Вітаю!" : (page == 2 ? "Рівень 2 · 60 XP" : "2 із 2     ·     4 із 8")
+            demo.addArrangedSubview(label)
+        } else { demo.isHidden = true }
         pose = WhispPose()
-        func wait(_ milliseconds: UInt64) async -> Bool {
-            do { try await Task.sleep(nanoseconds: milliseconds * 1_000_000); return !closing && !Task.isCancelled }
-            catch { return false }
-        }
-        cue = WhispCue(replay: true)
-        switch page {
-        case 0:
-            cue = WhispCue(motions: [.birth], replay: true)
-            if await wait(4700) { cue = WhispCue(motions: [.greeting]) }
-        case 1:
-            guard await wait(450) else { return }
-            step = 1
-            guard await wait(850) else { return }
-            step = 2
-            cue = WhispCue(motions: [.connected])
-        case 2:
-            pose.rest = .sleepy
-            guard await wait(1250) else { return }
-            pose.rest = .sleeping
-            guard await wait(1600) else { return }
-            pose.rest = .idle
-            cue = WhispCue(motions: [.awakening])
-        case 3:
-            for color in [1, 2, 3] {
-                guard await wait(1150), step != 9 else { break }
-                pose.style.color = color
-                cue = WhispCue(motions: [.colorTransition])
-            }
-            guard !Task.isCancelled, !closing else { return }
-            pose.form = 3
-            cue = WhispCue(motions: [.evolution])
-        case 4: cue = WhispCue(motions: [.connected], replay: true)
-        case 5: cue = WhispCue(motions: [.curious], replay: true)
-        default:
-            while await wait(6500) { cue = WhispCue(motions: [.happy]) }
+        let first: [WhispMotion] = [.birth,.connected,.sleepy,.idle,.connected,.curious,.happy]
+        play(first[index])
+        UIAccessibility.post(notification:.screenChanged,argument:heading)
+        guard !reduced else { return }
+        task = Task { [weak self] in
+            do {
+                switch index {
+                case 0:
+                    try await Task.sleep(nanoseconds: 4_700_000_000)
+                    self?.play(.greeting)
+                case 2:
+                    try await Task.sleep(nanoseconds: 2_400_000_000)
+                    self?.play(.sleeping)
+                    try await Task.sleep(nanoseconds: 1_800_000_000)
+                    self?.play(.awakening)
+                case 3:
+                    for color in 1...3 {
+                        try await Task.sleep(nanoseconds: 1_200_000_000)
+                        self?.chooseColor(color)
+                    }
+                    try await Task.sleep(nanoseconds: 1_100_000_000)
+                    self?.pose.form = 3
+                    self?.play(.evolution)
+                default: break
+                }
+            } catch { return }
         }
     }
-
+    private func chooseColor(_ i: Int) {
+        guard !closing else { return }
+        pose.style.color = i
+        play(.colorTransition)
+    }
+    private func play(_ motion: WhispMotion) {
+        pose.rest = motion.duration == 0 ? motion : .idle
+        backdrop.apply(pose.style)
+        canvas.configure(pose,WhispCue(motions:[motion],replay:true))
+        if page == 3 {
+            for (index,button) in demo.arrangedSubviews.enumerated() {
+                let chosen = index == pose.style.color
+                button.accessibilityTraits = chosen ? [.button,.selected] : .button
+                (button as? UIButton)?.configuration?.image = UIImage(systemName:chosen ? "checkmark.circle.fill" : "circle.fill")?.withTintColor(WhispPalette.get(index).body,renderingMode:.alwaysOriginal)
+            }
+        }
+    }
     private func finish(_ enable: Bool) {
         guard !closing else { return }
         closing = true
+        view.isUserInteractionEnabled = false
+        task?.cancel()
         if !replay {
             DependenciesBridge.shared.db.write { tx in
                 if enable { WhispRepository.enable(tx) }
-                else { WhispRepository.setPage(-1, tx: tx) }
+                else { WhispRepository.setPage(-1,tx:tx) }
             }
         }
-        if enable {
-            cue = WhispCue(motions: [.happy], replay: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + (reduced ? 0.25 : 1.55)) { dismiss() }
-        } else { dismiss() }
+        if enable { play(.happy) }
+        DispatchQueue.main.asyncAfter(deadline:.now() + (enable && !reduced ? 1.55 : 0)) { [weak self] in self?.dismiss(animated:true) }
     }
 }

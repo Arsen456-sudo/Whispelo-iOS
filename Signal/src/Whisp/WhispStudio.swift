@@ -1,85 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import SwiftUI
+import UIKit
 import SignalServiceKit
-
-struct WhispEditor: View {
-    let value: WhispModel
-    let save: (WhispStyle) -> Void
-    @State private var draft: WhispStyle
-    @State private var cue = WhispCue()
-
-    init(value: WhispModel, save: @escaping (WhispStyle) -> Void) {
-        self.value = value
-        self.save = save
-        _draft = State(initialValue: value.style)
-    }
-
-    private var preview: WhispPose {
-        var copy = value
-        copy.style = draft
-        return WhispPose(copy)
-    }
-
-    private func colors(_ title: String, _ selection: Binding<Int>) -> some View {
-        Picker(title, selection: selection) {
-            Text("З палітри").tag(-1)
-            ForEach(WhispPalette.all.indices, id: \.self) { i in
-                if WhispRules.colors[i] <= value.level { Text(WhispPalette.get(i).name).tag(i) }
-            }
-        }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            WhispCharacter(pose: preview, cue: cue).frame(maxHeight: 190)
-            Form {
-                TextField("Ім’я", text: $draft.name)
-                Section("Палітра") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84))], spacing: 14) {
-                        ForEach(WhispPalette.all.indices, id: \.self) { i in
-                            let p = WhispPalette.get(i)
-                            let locked = WhispRules.colors[i] > value.level
-                            Button {
-                                draft.color = i
-                                cue = WhispCue(motions: [.colorTransition])
-                            } label: {
-                                VStack {
-                                    Circle().fill(LinearGradient(colors: [Color(uiColor: p.light), Color(uiColor: p.body), Color(uiColor: p.shade)],
-                                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        .frame(width: 44,height: 44)
-                                        .overlay(Image(systemName: locked ? "lock.fill" : "checkmark")
-                                            .foregroundColor(.white).opacity(locked || i == draft.color ? 1 : 0))
-                                    Text(p.name)
-                                    if locked { Text("Рівень \(WhispRules.colors[i])").foregroundColor(.secondary) }
-                                }.font(.caption).multilineTextAlignment(.center)
-                            }.buttonStyle(.plain).disabled(locked)
-                            .accessibilityAddTraits(i == draft.color ? .isSelected : [])
-                        }
-                    }
-                }
-                Section {
-                    colors("Градієнт", $draft.blend)
-                    colors("Сфера", $draft.orb)
-                    Picker("Форма", selection: $draft.form) {
-                        Text("За рівнем").tag(-1)
-                        ForEach(WhispRules.forms.indices, id: \.self) { i in
-                            if WhispRules.forms[i] <= value.level { Text(formNames[i]).tag(i) }
-                        }
-                    }
-                    Picker("Атмосфера", selection: $draft.atmosphere) {
-                        Text("Тиша").tag(0)
-                        Text("Сяйво").tag(1)
-                        Text("Потік").tag(2)
-                    }
-                }
-                Button("Зберегти зміни") {
-                    draft.name = String(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
-                    save(draft)
-                }.disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft == value.style)
-            }
-        }
-    }
-}
 
 extension WhispMotion {
     var explanation: String {
@@ -106,40 +27,14 @@ extension WhispMotion {
     }
 }
 
-struct WhispGallery: View {
-    let value: WhispModel
-    @State private var preview = WhispPose()
-    @State private var cue = WhispCue()
-    @State private var selected = WhispMotion.idle
-    var body: some View {
-        VStack {
-            WhispCharacter(pose: preview, cue: cue).frame(maxHeight: 226)
-            List(WhispMotion.allCases.filter { $0 != .hidden }, id: \.self) { motion in
-                Button {
-                    selected = motion
-                    var pose = WhispPose(value)
-                    pose.rest = motion.duration == 0 ? motion : .idle
-                    if motion == .evolution { pose.form = min(5, value.form + 1) }
-                    if motion == .colorTransition { pose.style.color = (preview.style.color + 1) % WhispPalette.all.count }
-                    preview = pose
-                    cue = WhispCue(motions: [motion], replay: true)
-                } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: selected == motion ? "arrow.clockwise" : "play.circle")
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(motion.title).font(.headline)
-                            Text(motion.explanation).font(.subheadline).foregroundColor(.secondary)
-                        }
-                    }.padding(.vertical, 4)
-                }
-            }
-        }.onAppear { preview = WhispPose(value); preview.rest = .idle }
-    }
-}
-
-struct WhispGuide: View {
-    let replay: () -> Void
-    @State private var cue = WhispCue()
+final class WhispStudio: WhispList {
+    private let value: WhispModel?
+    private let editingStyle: Bool
+    private let guide: Bool
+    private var draft: WhispStyle
+    private let nameField = UITextField()
+    private var selected: WhispMotion = .idle
+    var save: ((WhispStyle) -> Void)?
     private let examples: [(WhispMotion, String)] = [
         (.birth, "Whisp живе у конкретній розмові. Це локальна версія без синхронізації з друзями чи іншими пристроями."),
         (.connected, "По повідомленню від кожного з двох дає 20 XP на добу UTC. Обмін медіа додає 5, завершений дзвінок 10, ще один обмін 5."),
@@ -149,25 +44,141 @@ struct WhispGuide: View {
         (.awakening, "Взаємна розмова пробуджує Whisp. Писати щодня не потрібно."),
         (.touched, "Для розвитку потрібні час і тип події та ідентифікатори учасників і повідомлень. Текст, фото й аудіо до системи досвіду не потрапляють.")
     ]
-    @State private var pose = WhispPose()
-    var body: some View {
-        VStack {
-            WhispCharacter(pose: pose, cue: cue).frame(maxHeight: 164)
-            List {
-                ForEach(examples.indices, id: \.self) { i in
-                    Button {
-                        let motion = examples[i].0
-                        pose.rest = motion.duration == 0 ? motion : .idle
-                        cue = WhispCue(motions: [motion], replay: true)
-                    } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "play.circle")
-                            Text(examples[i].1).foregroundColor(.primary).font(.callout)
-                        }.padding(.vertical, 6)
+
+    init(value: WhispModel?, editing: Bool, guide: Bool) {
+        self.value = value
+        self.draft = value?.style ?? WhispStyle()
+        self.editingStyle = editing
+        self.guide = guide
+        super.init(nibName: nil, bundle: nil)
+        pinned = true
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        canvas.preview = true
+        if editingStyle {
+            nameField.frame = CGRect(x: 0,y: 0,width: 158,height: 44)
+            nameField.text = draft.name
+            nameField.placeholder = "Whisp"
+            nameField.accessibilityLabel = "Ім’я"
+            nameField.textAlignment = .right
+            nameField.returnKeyType = .done
+            nameField.addAction(UIAction { [weak self] _ in self?.updateName() }, for: .editingChanged)
+            nameField.addAction(UIAction { [weak self] _ in self?.view.endEditing(true) }, for: .editingDidEndOnExit)
+            navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Зберегти", style: .done, target: self, action: #selector(commit))
+        }
+        rebuild()
+        play(.idle)
+    }
+    private func updateName() {
+        draft.name = String((nameField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
+        navigationItem.rightBarButtonItem?.isEnabled = !draft.name.isEmpty && draft != value?.style
+    }
+    @objc private func commit() {
+        updateName()
+        if !draft.name.isEmpty { save?(draft) }
+    }
+    private func play(_ motion: WhispMotion) {
+        selected = motion
+        var pose = value.map { WhispPose($0) } ?? WhispPose()
+        if !editingStyle && motion == .colorTransition { draft.color = (draft.color+1)%WhispPalette.all.count }
+        pose.style = draft
+        pose.rest = motion.duration == 0 && motion != .hidden ? motion : .idle
+        if draft.form >= 0 { pose.form = draft.form }
+        else { pose.form = WhispRules.forms.lastIndex { $0 <= (value?.level ?? 1) } ?? 0 }
+        if !editingStyle && motion == .evolution { pose.form = min(5,pose.form+1) }
+        backdrop.apply(draft)
+        canvas.configure(pose,WhispCue(motions:[motion],replay:true))
+    }
+    private func picker(_ title: String, choices: [String], levels: [Int], index: Int, auto: String? = nil, change: @escaping (Int) -> Void) -> Row {
+        let button = UIButton(type: .system)
+        let current = choices.indices.contains(index) ? choices[index] : (auto ?? title)
+        var config: UIButton.Configuration
+        if #available(iOS 26, *) { config = .glass() } else { config = .gray() }
+        config.title = current
+        config.image = UIImage(systemName: "chevron.up.chevron.down")
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption2)
+        config.imagePlacement = .trailing
+        config.imagePadding = 6
+        config.cornerStyle = .capsule
+        config.buttonSize = .small
+        button.configuration = config
+        button.tintColor = .white
+        button.accessibilityLabel = title
+        button.accessibilityValue = current
+        button.frame = CGRect(x:0,y:0,width:min(156,button.intrinsicContentSize.width+10),height:44)
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.showsMenuAsPrimaryAction = true
+        let first = auto == nil ? 0 : -1
+        let items: [UIAction] = (first..<choices.count).map { i in
+            let locked = i >= 0 && levels[i] > (value?.level ?? 1)
+            let text = i < 0 ? (auto ?? title) : choices[i]
+            let label = locked ? "\(text) · рівень \(levels[i])" : text
+            let action = UIAction(title: label, image: locked ? UIImage(systemName:"lock") : nil,
+                                  attributes: locked ? .disabled : [], state: i == index ? .on : .off) { [weak self] _ in
+                change(i)
+                self?.rebuild()
+            }
+            if i >= 0 && choices.count == WhispPalette.all.count && !locked {
+                action.image = UIImage(systemName: "circle.fill")?.withTintColor(WhispPalette.get(i).body, renderingMode: .alwaysOriginal)
+            }
+            return action
+        }
+        button.menu = UIMenu(children: items)
+        return Row(title,control:button)
+    }
+    private func rebuild() {
+        defer { table.reloadData() }
+        if guide {
+            let rows = examples.map { entry in
+                Row(entry.0.title,entry.1,icon:"play.circle") { [weak self] in self?.play(entry.0) }
+            }
+            sections = [(nil,[Row("Переглянути знайомство",icon:"sparkles") { [weak self] in
+                let intro = WhispIntroduction(page:0,replay:true)
+                intro.modalPresentationStyle = .fullScreen
+                self?.present(intro,animated:true)
+            }]),("Приклади",rows)]
+        } else if editingStyle {
+            let names = WhispPalette.all.map { $0.name }
+            let levels = WhispRules.colors
+            let body = picker("Колір", choices:names,levels:levels,index:draft.color) { [weak self] i in
+                self?.draft.color = i
+                self?.play(.colorTransition)
+            }
+            let blend = picker("Градієнт",choices:names,levels:levels,index:draft.blend,auto:"З палітри") { [weak self] i in
+                self?.draft.blend = i
+                self?.play(.colorTransition)
+            }
+            let orb = picker("Сфера",choices:names,levels:levels,index:draft.orb,auto:"З палітри") { [weak self] i in
+                self?.draft.orb = i
+                self?.play(.colorTransition)
+            }
+            let form = picker("Форма",choices:formNames,levels:WhispRules.forms,index:draft.form,auto:"За рівнем") { [weak self] i in
+                self?.draft.form = i
+                self?.play(.evolution)
+            }
+            let atmosphere = picker("Атмосфера",choices:["Тиша","Сяйво","Потік"],levels:[1,1,1],index:draft.atmosphere) { [weak self] i in
+                self?.draft.atmosphere = i
+                self?.play(.happy)
+            }
+            sections = [(nil,[Row("Ім’я",control:nameField)]),("Палітра",[body,blend,orb]),("Образ",[form,atmosphere])]
+            updateName()
+        } else {
+            func group(_ motions: [WhispMotion]) -> [Row] {
+                motions.map { motion in
+                    Row(motion.title,motion.explanation,icon:selected == motion ? "arrow.clockwise.circle" : "play.circle") { [weak self] in
+                        self?.play(motion)
+                        self?.rebuild()
                     }
                 }
-                Button("Переглянути знайомство", action: replay)
             }
+            sections = [
+                ("Спілкування",group([.greeting,.curious,.touched,.messageReaction,.connected,.happy])),
+                ("Розвиток",group([.birth,.colorTransition,.levelUp,.evolution,.celebration])),
+                ("Відпочинок",group([.idle,.relaxed,.sleepy,.sleeping,.deepSleep,.awakening,.hidden]))
+            ]
         }
     }
 }
