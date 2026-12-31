@@ -14,6 +14,10 @@ final class WinterSnow: UIView {
     }
 
     private static let shared = WinterSnow(frame: .zero)
+    private static let glassButtons = NSHashTable<UIButton>.weakObjects()
+    static func registerGlass(_ button: UIButton) {
+        glassButtons.add(button)
+    }
     private weak var host: UIWindow?
     private var timer: Timer?
     private struct Surface: Equatable {
@@ -224,7 +228,7 @@ final class WinterSnow: UIView {
         @available(iOS 26, *)
         func hasGlass(_ view: UIView) -> Bool {
             if let visual = view as? UIVisualEffectView { return visual.effect is UIGlassEffect }
-            if let button = view as? UIButton { return button.configuration?.background.visualEffect is UIGlassEffect }
+            if let button = view as? UIButton { return Self.glassButtons.contains(button) || button.configuration?.background.visualEffect is UIGlassEffect }
             return false
         }
         @available(iOS 26, *)
@@ -251,9 +255,85 @@ final class WinterSnow: UIView {
             return outer
         }
 
+        // UIKit may render a shared navigation background without exposing a
+        // UIGlassEffect view. Recover the outer groups from the navigation items.
+        @available(iOS 26, *)
+        func navigationPanels(_ bar: UINavigationBar, detected: [CGRect]) -> [CGRect] {
+            guard let item = bar.topItem, bar.bounds.width > 0 else { return detected }
+            let rtl = bar.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let height = min(44, bar.bounds.height)
+            guard height >= 28 else { return detected }
+            let middle = bar.bounds.midX
+            let title = item.titleView
+            var targets = [CGRect]()
+            func findControls(_ view: UIView) {
+                guard !view.isHidden, view.alpha > 0.05, view !== title else { return }
+                if view is UIControl {
+                    let rect = view.convert(view.bounds, to: bar)
+                    if (26...68).contains(rect.height), rect.width >= 25,
+                       rect.width < bar.bounds.width * 0.55, rect.intersects(bar.bounds),
+                       abs(rect.midX - middle) > 28 {
+                        targets.append(rect)
+                        return
+                    }
+                }
+                for child in view.subviews { findControls(child) }
+            }
+            findControls(bar)
+            var frames = detected
+            func appendSide(_ items: [UIBarButtonItem], fromLeft: Bool, back: Bool) {
+                var candidates = targets.filter { ($0.midX < middle) == fromLeft }
+                candidates.sort { fromLeft ? $0.midX < $1.midX : $0.midX > $1.midX }
+                let margin = max(16, fromLeft ? bar.layoutMargins.left : bar.layoutMargins.right)
+                var cursor = fromLeft ? bar.bounds.minX + margin : bar.bounds.maxX - margin
+                var group = CGRect.null
+                func finish() {
+                    guard !group.isNull else { return }
+                    let box = group.integral
+                    // Prefer UIKit's actual outer glass when available. If only
+                    // child backgrounds were detected, replace them by one bank.
+                    if !frames.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(box) }) {
+                        frames.removeAll { box.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+                        frames.append(box)
+                    }
+                    group = .null
+                }
+                let total = items.count + (back ? 1 : 0)
+                for index in 0..<total {
+                    let button: UIBarButtonItem? = back && index == 0 ? nil : items[index - (back ? 1 : 0)]
+                    let custom = button?.customView
+                    let shared = button?.sharesBackground ?? false
+                    if !shared { finish() }
+                    let measured = custom.map { $0.convert($0.bounds, to: bar) }
+                    let target = measured ?? (index < candidates.count ? candidates[index] : nil)
+                    let w = max(height, target?.width ?? height)
+                    let cx = target?.midX ?? (cursor + (fromLeft ? w/2 : -w/2))
+                    let cy = target?.midY ?? (bar.bounds.minY + height/2)
+                    let box = CGRect(x: cx - w/2, y: cy - height/2, width: w, height: height)
+                    cursor = fromLeft ? box.maxX + 8 : box.minX - 8
+                    if button?.hidesSharedBackground == true || custom?.isHidden == true {
+                        finish()
+                        continue
+                    }
+                    if custom != nil && !shared { continue }
+                    if !box.intersects(bar.bounds) || (box.midX < middle) != fromLeft { continue }
+                    group = group.union(box)
+                    if !shared { finish() }
+                }
+                finish()
+            }
+            let leading = item.leftBarButtonItems ?? []
+            let hasBack = bar.backItem != nil && !item.hidesBackButton && (leading.isEmpty || item.leftItemsSupplementBackButton)
+            appendSide(leading, fromLeft: !rtl, back: hasBack)
+            appendSide(item.rightBarButtonItems ?? [], fromLeft: rtl, back: false)
+            return frames.sorted { $0.midX < $1.midX }
+        }
+
         func coverUpperGlass(in view: UIView) {
             if #available(iOS 26, *) {
-                for (index, frame) in panels(in: view).enumerated() {
+                var frames = panels(in: view)
+                if let bar = view as? UINavigationBar { frames = navigationPanels(bar, detected: frames) }
+                for (index, frame) in frames.enumerated() {
                     let y = view.convert(frame, to: self).minY
                     cover(view, radius: frame.height / 2, at: y, frame: frame, slot: index + 1)
                 }

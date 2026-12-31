@@ -24,7 +24,11 @@ enum HolidayBadge: String, CaseIterable {
 
     func received(in tx: DBReadTransaction) -> Date? {
         guard let key = key(tx) else { return nil }
-        return KeyValueStore(collection: "Whispelo.HolidayBadges.v1").getDate(key, transaction: tx)
+        if let earned = KeyValueStore(collection: "Whispelo.HolidayBadges.v1").getDate(key, transaction: tx) {
+            return earned
+        }
+        guard let id = Self.localAccountID(tx) else { return nil }
+        return grantDate(for: id)
     }
 
     @MainActor

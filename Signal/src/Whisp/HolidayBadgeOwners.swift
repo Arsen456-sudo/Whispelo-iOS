@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import UIKit
+import CryptoKit
 import LibSignalClient
 import SignalServiceKit
 import SignalUI
@@ -15,6 +16,15 @@ extension HolidayBadge {
         return aci.serviceIdString
     }
 
+    // Match the public campaign without storing the account identifier in source.
+    func grantDate(for id: String) -> Date? {
+        guard self == .firstStar, let uuid = UUID(uuidString: id) else { return nil }
+        let input = "whispelo:" + rawValue + ":" + uuid.uuidString.lowercased()
+        let digest = Data(SHA256.hash(data: Data(input.utf8))).base64EncodedString()
+        guard digest == "X1TmaYBG8xpjydbp7lslMin4wotvR1PpuxKEpfISttc=" else { return nil }
+        return Date(timeIntervalSince1970: 1798760850)
+    }
+
     // Keep local display choices separate from earned badges and server profile data.
     private func rosterKey(_ tx: DBReadTransaction) -> String? {
         Self.localAccountID(tx).map { $0 + "." + rawValue }
@@ -26,8 +36,12 @@ extension HolidayBadge {
     }
 
     func isVisible(for id: String, tx: DBReadTransaction) -> Bool {
-        if id == Self.localAccountID(tx) { return received(in: tx) != nil }
-        return owners(tx).contains(id.uppercased())
+        let canonical = id.uppercased()
+        if canonical == Self.localAccountID(tx)?.uppercased() { return received(in: tx) != nil }
+        if owners(tx).contains(canonical) { return true }
+        guard grantDate(for: id) != nil, let key = rosterKey(tx) else { return false }
+        return !KeyValueStore(collection: "Whispelo.HiddenHolidayGrants.v1")
+            .getBool(key + "." + canonical, defaultValue: false, transaction: tx)
     }
 
     @MainActor
@@ -37,6 +51,10 @@ extension HolidayBadge {
         DependenciesBridge.shared.db.write { tx in
             guard let key = self.rosterKey(tx),
                   canonical != Self.localAccountID(tx)?.uppercased() else { return }
+            if self.grantDate(for: canonical) != nil {
+                KeyValueStore(collection: "Whispelo.HiddenHolidayGrants.v1")
+                    .setBool(!enabled, key: key + "." + canonical, transaction: tx)
+            }
             var values = Set(self.owners(tx))
             if enabled { values.insert(canonical) } else { values.remove(canonical) }
             KeyValueStore(collection: "Whispelo.LocalBadgeOwners.v1")

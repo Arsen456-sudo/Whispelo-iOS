@@ -108,6 +108,7 @@ func whispButton(_ title: String, primary: Bool = false, action: @escaping () ->
     config.buttonSize = primary ? .large : .medium
     config.baseForegroundColor = .white
     let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+    if #available(iOS 26, *) { WinterSnow.registerGlass(button) }
     button.tintColor = primary ? UIColor(red: 0.035, green: 0.36, blue: 0.79, alpha: 1) : .white
     button.heightAnchor.constraint(greaterThanOrEqualToConstant: primary ? 52 : 44).isActive = true
     return button
