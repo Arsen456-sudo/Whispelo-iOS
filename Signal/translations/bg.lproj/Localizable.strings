@@ -12006,3 +12006,4 @@
 
 /* Info Message when you update disappearing messages duration. Embeds a {{time amount}} before messages disappear. see the *_TIME_AMOUNT strings for context. */
 "YOU_UPDATED_DISAPPEARING_MESSAGES_CONFIGURATION" = "Зададохте времето за изчезващи съобщения на %1$@.";
+"APPEARANCE_SNOW" = "Сняг в чатовете и менютата";

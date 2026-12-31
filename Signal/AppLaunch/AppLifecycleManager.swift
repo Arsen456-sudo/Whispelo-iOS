@@ -458,6 +458,7 @@ final class AppLifecycleManager: NSObject, UNUserNotificationCenterDelegate {
         mainAppContext.mainWindow = window
         window.rootViewController = rootViewController
         window.makeKeyAndVisible()
+        WinterSnow.install(in: window)
         return window
     }
 

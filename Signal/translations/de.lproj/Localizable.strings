@@ -12006,3 +12006,4 @@
 
 /* Info Message when you update disappearing messages duration. Embeds a {{time amount}} before messages disappear. see the *_TIME_AMOUNT strings for context. */
 "YOU_UPDATED_DISAPPEARING_MESSAGES_CONFIGURATION" = "Du hast die Zeit für verschwindende Nachrichten auf %1$@ festgelegt.";
+"APPEARANCE_SNOW" = "Schnee in Chats und Menüs";

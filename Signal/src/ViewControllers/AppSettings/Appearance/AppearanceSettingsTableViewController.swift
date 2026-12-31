@@ -95,6 +95,34 @@ final class AppearanceSettingsTableViewController: ColorAndWallpaperSettingsView
         }
         row.distribution = .fillEqually
         syncThemeCards()
+        sections.setCustomSpacing(24, after: themeStrip)
+        let snow = UISwitch()
+        snow.isOn = WinterSnow.enabled
+        snow.addAction(UIAction { [weak snow] _ in
+            guard let snow else { return }
+            WinterSnow.enabled = snow.isOn
+        }, for: .valueChanged)
+        let label = UILabel()
+        label.text = OWSLocalizedString("APPEARANCE_SNOW", comment: "Switch for snowfall in chats and menus.")
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.isAccessibilityElement = false
+        snow.accessibilityLabel = label.text
+        snow.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let icon = UIImageView(image: UIImage(systemName: "snowflake"))
+        icon.tintColor = .systemBlue
+        icon.contentMode = .scaleAspectFit
+        icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        let control = UIStackView(arrangedSubviews: [icon, label, snow])
+        control.isLayoutMarginsRelativeArrangement = true
+        control.directionalLayoutMargins = .init(top: 13, leading: 16, bottom: 13, trailing: 16)
+        control.spacing = 12
+        control.alignment = .center
+        control.backgroundColor = .secondarySystemGroupedBackground
+        control.layer.cornerCurve = .continuous
+        control.layer.cornerRadius = 18
+        sections.addArrangedSubview(control)
     }
 
     override func viewDidLayoutSubviews() {

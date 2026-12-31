@@ -56,6 +56,11 @@ final class WhispStage {
     private var previousStyle: WhispStyle?
     private var bodyMaterial: SCNMaterial?
     private var orbMaterial: SCNMaterial?
+    private let gradientRenderer: UIGraphicsImageRenderer = {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 2, height: 128), format: format)
+    }()
     private var texture: UIImage?
     private var priorTexture: UIImage?
     private var colorStart = -1.0
@@ -74,7 +79,7 @@ final class WhispStage {
         view.antialiasingMode = .none
         view.rendersContinuously = false
         view.contentScaleFactor = compact ? 2 : min(2.5, UIScreen.main.scale)
-        view.preferredFramesPerSecond = 30
+        view.preferredFramesPerSecond = 60
         view.scene = world
         let eye = SCNNode()
         eye.camera = camera
@@ -161,6 +166,9 @@ final class WhispStage {
                 node.morpher = morph
             }
         }
+        if inkBody >= 0 {
+            nodes[inkBody].addChildNode(Self.winterTrim())
+        }
     }
 
     private func palette(_ style: WhispStyle, time: Double, reduced: Bool) {
@@ -173,7 +181,7 @@ final class WhispStage {
             orbStart = orbColor
             priorTexture = bodyMaterial?.diffuse.contents as? UIImage
             let shade = style.blend < 0 ? p.shade : WhispPalette.get(style.blend).shade
-            texture = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 128)).image { ctx in
+            texture = gradientRenderer.image { ctx in
                 if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                     colors: [p.light.cgColor,p.body.cgColor,shade.cgColor] as CFArray, locations: [0,0.48,1]) {
                     ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0,y: 128), options: [])
@@ -191,7 +199,7 @@ final class WhispStage {
         orbColor = UIColor(red: r+(x-r)*a, green: g+(y-g)*a, blue: b+(z-b)*a, alpha: 1)
         orbMaterial?.diffuse.contents = orbColor
         if let old = priorTexture, let texture, a < 1 {
-            bodyMaterial?.diffuse.contents = UIGraphicsImageRenderer(size: texture.size).image { _ in
+            bodyMaterial?.diffuse.contents = gradientRenderer.image { _ in
                 old.draw(at: .zero)
                 texture.draw(at: .zero, blendMode: .normal, alpha: a)
             }
@@ -211,6 +219,7 @@ final class WhispStage {
         let u = Float(reduced || snapshot.isEmpty ? 1 : min(1, max(0, (time-start)/duration)))
         let blend = u*u*(3-2*u)
         let count = clip.count
+        // Source clips are sampled at 30 Hz. Interpolate at display time without speeding up playback.
         let cursor = reduced ? Double(count-1) : max(0,time-since)*30
         let pos = clip.loop ? cursor.truncatingRemainder(dividingBy: Double(count)) : min(Double(count-1),cursor)
         let i = Int(pos)
@@ -272,23 +281,36 @@ final class WhispStage {
         for id in current.keys where result[id] == nil { nodes[id].isHidden = true }
         for (id,v) in result {
             let node = nodes[id]
-            if current[id] == v && id != impulse { continue }
+            let prior = current[id]
+            if prior == v && id != impulse { continue }
             let hidden = v[3] < 0.00015
             if node.isHidden != hidden { node.isHidden = hidden }
             if hidden { continue }
-            node.simdPosition = SIMD3(v[0],v[1],v[2])
-            node.simdScale = SIMD3(v[3],v[4],v[5])
-            node.simdOrientation = simd_normalize(simd_quatf(ix: v[6], iy: v[7], iz: v[8], r: v[9]))
+            let reset = prior == nil || (prior?[3] ?? 0) < 0.00015
+            if reset || prior?[0] != v[0] || prior?[1] != v[1] || prior?[2] != v[2] {
+                node.simdPosition = SIMD3(v[0],v[1],v[2])
+            }
+            if reset || prior?[3] != v[3] || prior?[4] != v[4] || prior?[5] != v[5] {
+                node.simdScale = SIMD3(v[3],v[4],v[5])
+            }
+            if reset || prior?[6] != v[6] || prior?[7] != v[7] || prior?[8] != v[8] || prior?[9] != v[9] {
+                node.simdOrientation = simd_normalize(simd_quatf(ix: v[6], iy: v[7], iz: v[8], r: v[9]))
+            }
             if let morph = node.morpher {
                 for k in morph.targets.indices {
+                    if !reset && prior?[10+k] == v[10+k] { continue }
                     let weight = CGFloat(v[10+k])
                     morph.setWeight(weight, forTargetAt: k)
                     if id == inkBody { inkMorph?.setWeight(weight, forTargetAt: k) }
                 }
             }
             if id == impulse {
-                let wave = clip.parameters["wave"]?[i] ?? 0
-                let r = clip.parameters["radius"]?[i] ?? 0
+                func interpolated(_ key: String) -> Double {
+                    guard let values = clip.parameters[key] else { return 0 }
+                    return values[i] + (values[j] - values[i]) * Double(a)
+                }
+                let wave = interpolated("wave")
+                let r = interpolated("radius")
                 node.opacity = CGFloat(0.56*wave*(1-r*r*r))
             }
         }

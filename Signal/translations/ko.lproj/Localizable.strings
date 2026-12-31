@@ -12006,3 +12006,4 @@
 
 /* Info Message when you update disappearing messages duration. Embeds a {{time amount}} before messages disappear. see the *_TIME_AMOUNT strings for context. */
 "YOU_UPDATED_DISAPPEARING_MESSAGES_CONFIGURATION" = "자동 삭제 메시지 시간을 %1$@(으)로 설정했습니다.";
+"APPEARANCE_SNOW" = "채팅 및 메뉴에 눈 내리기";

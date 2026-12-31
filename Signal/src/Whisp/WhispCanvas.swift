@@ -60,7 +60,7 @@ struct WhispCue: Equatable {
 @MainActor
 private final class WhispDriver: NSObject {
     weak var canvas: WhispCanvas?
-    @objc func frame(_ link: CADisplayLink) { canvas?.frameTick() }
+    @objc func frame(_ link: CADisplayLink) { canvas?.frameTick(at: link.targetTimestamp) }
 }
 
 final class WhispCanvas: UIView {
@@ -111,7 +111,8 @@ final class WhispCanvas: UIView {
             accessibilityValue = motion.title
             onState?(motion)
         }
-        stage.view.isHidden = pose.rest == .hidden || (exitTime.map { t-$0 >= 1.4 } ?? false)
+        let hidden = pose.rest == .hidden || (exitTime.map { t-$0 >= 1.4 } ?? false)
+        if stage.view.isHidden != hidden { stage.view.isHidden = hidden }
         if !stage.view.isHidden {
             stage.update(pose, motion: motion, since: exitTime ?? machine.start, time: t, reduced: reduced, compact: compact, touch: touchX)
         }
@@ -187,8 +188,8 @@ final class WhispCanvas: UIView {
             link.add(to: .main, forMode: .common)
             clock = link
         }
-        let fps: Float = low || reduced ? 20 : 30
-        clock?.preferredFrameRateRange = CAFrameRateRange(minimum: min(20, fps), maximum: fps, preferred: fps)
+        let fps: Float = reduced ? 20 : (low ? 30 : 60)
+        clock?.preferredFrameRateRange = CAFrameRateRange(minimum: min(30, fps), maximum: fps, preferred: fps)
     }
 
     func configure(_ value: WhispPose, _ cue: WhispCue) {
@@ -235,8 +236,7 @@ final class WhispCanvas: UIView {
     private func depth(_ m: WhispMotion) -> Double {
         switch m { case .sleepy: return 0.52; case .sleeping: return 0.86; case .deepSleep: return 1; default: return 0 }
     }
-    fileprivate func frameTick() {
-        let now = CACurrentMediaTime()
+    fileprivate func frameTick(at now: CFTimeInterval) {
         let dt = min(0.08, now - last)
         last = now
         if isHidden || !isOnScreen { stop(); return }
@@ -417,6 +417,23 @@ final class WhispCanvas: UIView {
                 UIColor.black.setStroke()
                 path.lineWidth = micro ? 5 : 1.65
                 path.stroke()
+                // Match the seasonal silhouette in the micro badge and non-SceneKit fallback.
+                g.saveGState()
+                g.translateBy(x: 40, y: 46 + left)
+                let hat = UIBezierPath()
+                hat.move(to: CGPoint(x: -20, y: 0))
+                hat.addCurve(to: CGPoint(x: -30, y: -15), controlPoint1: CGPoint(x: -19, y: -16),
+                             controlPoint2: CGPoint(x: -20, y: -21))
+                hat.addCurve(to: CGPoint(x: 19, y: 1), controlPoint1: CGPoint(x: -24, y: -43),
+                             controlPoint2: CGPoint(x: 10, y: -33))
+                hat.close()
+                UIColor(red: 0.89, green: 0.055, blue: 0.15, alpha: 1).setFill()
+                hat.fill()
+                ellipse(-30, -15, 7, 7, .white)
+                ellipse(0, 0, 23, 6, .white)
+                g.restoreGState()
+                ellipse(160, 42 + right, 16, 5, .white)
+                ellipse(150, 45 + right, 9, 4, .white)
                 let blinkAt = (m == .messageReaction || m == .greeting) ? machine.start + 0.09 : nextBlink
                 let blink = moving ? max(0, 1 - abs(t - blinkAt - 0.1) * 10) : 0
                 let shut = max(blink, max(calm * 1.28, birth ? 1 - smooth((u - 0.58) * 8) : 0))

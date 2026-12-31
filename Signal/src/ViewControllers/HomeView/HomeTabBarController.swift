@@ -45,23 +45,51 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
             }
         }
 
-        // Use the same 24 pt outline artwork as the navigation bar in both selection states.
-        var image: UIImage {
+        private var symbol: String {
             switch self {
-            case .chatList:
-                return UIImage(resource: .chat)
-            case .contacts:
-                return UIImage(resource: .personCircle)
-            case .calls:
-                return UIImage(resource: .phone)
-            case .settings:
-                return UIImage(resource: .settings)
+            case .chatList: return "bubble.left"
+            case .contacts: return "person.crop.circle"
+            case .calls: return "phone"
+            case .settings: return "gearshape"
             }
         }
 
+        // Each pair has identical bounds so selection never changes the item width.
+        private static let winterIcons = allCases.map { ($0.artwork(false), $0.artwork(true)) }
+        var image: UIImage { Self.winterIcons[rawValue].0 }
+        var filled: UIImage { Self.winterIcons[rawValue].1 }
+
+        private func artwork(_ selected: Bool) -> UIImage {
+            let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)
+            let name = symbol + (selected ? ".fill" : "")
+            guard let glyph = UIImage(systemName: name, withConfiguration: config) else { return UIImage() }
+            return UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { context in
+                let ratio = 22 / max(glyph.size.width, glyph.size.height)
+                let w = ratio * glyph.size.width, h = ratio * glyph.size.height
+                glyph.withTintColor(.black, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: 12 - w/2, y: 14 - h/2, width: w, height: h))
+                let cg = context.cgContext
+                cg.translateBy(x: 21, y: 5)
+                cg.setBlendMode(.clear)
+                cg.fillEllipse(in: CGRect(x: -5.5, y: -5.5, width: 11, height: 11))
+                cg.setBlendMode(.normal)
+                cg.setStrokeColor(UIColor.black.cgColor)
+                cg.setLineCap(.round)
+                cg.setLineWidth(1.15)
+                for _ in 0..<6 {
+                    cg.move(to: .zero)
+                    cg.addLine(to: CGPoint(x: 0, y: 4))
+                    cg.move(to: CGPoint(x: -1, y: 3.1))
+                    cg.addLine(to: CGPoint(x: 0, y: 2.2))
+                    cg.addLine(to: CGPoint(x: 1, y: 3.1))
+                    cg.strokePath()
+                    cg.rotate(by: .pi / 3)
+                }
+            }.withRenderingMode(.alwaysTemplate)
+        }
+
         var tabBarItem: UITabBarItem {
-            let icon = image
-            return UITabBarItem(title: title, image: icon, selectedImage: icon)
+            UITabBarItem(title: title, image: image, selectedImage: filled)
         }
 
         var tabIdentifier: String {
@@ -257,6 +285,16 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
                 tabIconAnimator.stop()
             }
             selectedIndex = newValue.rawValue
+            if #available(iOS 18, *) { updateWinterIcons(active: newValue) }
+        }
+    }
+
+    @available(iOS 18, *)
+    private func updateWinterIcons(active: Tabs) {
+        for tab in Tabs.allCases {
+            guard let item = _uiTabs[tab.tabIdentifier] as? UITab else { continue }
+            let icon = tab == active ? tab.filled : tab.image
+            if item.image !== icon { item.image = icon }
         }
     }
 
@@ -314,6 +352,7 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
         let newTabs = Tabs.allCases
         if #available(iOS 18, *) {
             self.tabs = newTabs.map(uiTab(for:)) + [searchTab]
+            updateWinterIcons(active: selectedHomeTab)
             #if !WHISPELO_SDK26
             if #available(iOS 27, *) {
                 prominentTabIdentifier = searchTab.identifier
@@ -1158,7 +1197,7 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
                   let index = viewControllers?.firstIndex(where: { $0 === viewController }),
                   let tab = Tabs(rawValue: index),
                   let item = viewController.tabBarItem {
-            tabIconAnimator.play(tab, image: tab.image, scale: traitCollection.displayScale) { [weak item] image in
+            tabIconAnimator.play(tab, image: tab.filled, scale: traitCollection.displayScale) { [weak item] image in
                 item?.selectedImage = image
             }
         }
@@ -1175,11 +1214,13 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
         else {
             return
         }
+        tabIconAnimator.stop()
+        updateWinterIcons(active: tab)
         if #available(iOS 26, *) {
             tabIconAnimator.animateArtwork(selectedTab.image, tab: tab, in: tabBar)
             return
         }
-        tabIconAnimator.play(tab, image: tab.image, scale: traitCollection.displayScale) { [weak selectedTab] image in
+        tabIconAnimator.play(tab, image: tab.filled, scale: traitCollection.displayScale) { [weak selectedTab] image in
             selectedTab?.image = image
         }
     }

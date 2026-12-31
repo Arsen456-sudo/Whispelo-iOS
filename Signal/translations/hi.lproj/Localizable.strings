@@ -12006,3 +12006,4 @@
 
 /* Info Message when you update disappearing messages duration. Embeds a {{time amount}} before messages disappear. see the *_TIME_AMOUNT strings for context. */
 "YOU_UPDATED_DISAPPEARING_MESSAGES_CONFIGURATION" = "आपने मैसेज गायब होने का समय %1$@ पर सेट कर दिया है।";
+"APPEARANCE_SNOW" = "चैट और मेन्यू में बर्फ़बारी";
