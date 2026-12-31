@@ -8,6 +8,7 @@ import SignalServiceKit
 import SignalUI
 
 private enum OpenableUrl {
+    case holidayBadge(HolidayBadge)
     case phoneNumberLink(URL)
     case usernameLink(Usernames.UsernameLink)
     case stickerPack(StickerPackInfo)
@@ -60,6 +61,8 @@ class UrlOpener {
     }
 
     private static func parseOpenableUrl(_ url: URL) -> OpenableUrl? {
+        if let badge = HolidayBadge.parse(url) { return .holidayBadge(badge) }
+        if url.scheme?.lowercased() == "whispelo" { return nil }
         if SignalDotMePhoneNumberLink.isPossibleUrl(url) {
             return .phoneNumberLink(url)
         }
@@ -144,7 +147,7 @@ class UrlOpener {
 
     private func shouldDismiss(for url: OpenableUrl) -> Bool {
         switch url {
-        case .completeIDEALDonation: return false
+        case .completeIDEALDonation, .holidayBadge: return false
         case .groupInvite, .linkDevice, .phoneNumberLink, .signalProxy, .stickerPack, .usernameLink, .callLink, .quickRestore: return true
         }
     }
@@ -161,6 +164,10 @@ class UrlOpener {
     @MainActor
     private func _openUrlAfterDismissing(_ openableUrl: OpenableUrl, rootViewController: UIViewController) throws(NotRegisteredError) {
         switch openableUrl {
+        case .holidayBadge(let badge):
+            _ = try tsAccountManager.registeredStateWithMaybeSneakyTransaction()
+            badge.open(from: rootViewController)
+
         case .phoneNumberLink(let url):
             _ = try tsAccountManager.registeredStateWithMaybeSneakyTransaction()
             SignalDotMePhoneNumberLink.openChat(url: url, fromViewController: rootViewController)

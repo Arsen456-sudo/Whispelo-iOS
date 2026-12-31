@@ -113,7 +113,7 @@ final class ProfilePhotoHeaderView: UIView {
         superview?.setNeedsLayout()
     }
 
-    func setLocalIdentity(name: String?, username: String?, badge: UIImage?, selectPhoto: @escaping () -> Void, editPhoto: @escaping () -> Void) {
+    func setLocalIdentity(name: String?, username: String?, badge: UIImage?, holidayBadge: HolidayBadge?, openHolidayBadge: @escaping () -> Void, selectPhoto: @escaping () -> Void, editPhoto: @escaping () -> Void) {
         let nameLabel = UILabel()
         nameLabel.font = UIFont.dynamicTypeFont(ofStandardSize: 26, weight: .semibold)
         nameLabel.adjustsFontForContentSizeCategory = true
@@ -130,6 +130,15 @@ final class ProfilePhotoHeaderView: UIView {
             emblem.contentMode = .scaleAspectFit
             emblem.autoSetDimensions(to: CGSize(square: 22))
             nameRow.addArrangedSubview(emblem)
+        }
+        if let holidayBadge {
+            let button = UIButton(type: .custom)
+            button.setImage(holidayBadge.image, for: .normal)
+            button.imageView?.contentMode = .scaleAspectFit
+            button.accessibilityLabel = "Whispelo 2027"
+            button.autoSetDimensions(to: CGSize(square: 44))
+            button.addAction(UIAction { _ in openHolidayBadge() }, for: .touchUpInside)
+            nameRow.addArrangedSubview(button)
         }
         let stack = UIStackView(arrangedSubviews: [nameRow])
         stack.axis = .vertical

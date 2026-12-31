@@ -26,7 +26,11 @@ final class WinterSnow: UIView {
         let surface: Surface
         let shape: CAShapeLayer
     }
-    private var banks = [ObjectIdentifier: Bank]()
+    private struct BankID: Hashable {
+        let owner: ObjectIdentifier
+        let slot: Int
+    }
+    private var banks = [BankID: Bank]()
     private let sky = CALayer()
     private var keyboard = CGRect.null
     private var running = false
@@ -185,11 +189,13 @@ final class WinterSnow: UIView {
         while let next = controller.presentedViewController, !next.isBeingDismissed { controller = next }
         let covered = keyboard.isNull ? CGRect.null : host.convert(keyboard, from: scene.screen.coordinateSpace)
         let bottom = covered.intersects(host.bounds) ? covered.minY : bounds.maxY
-        var seen = Set<ObjectIdentifier>()
-        func cover(_ view: UIView, radius: CGFloat, at y: CGFloat) {
-            let id = ObjectIdentifier(view)
+        var seen = Set<BankID>()
+        func cover(_ view: UIView, radius: CGFloat, at y: CGFloat, frame: CGRect? = nil, slot: Int = 0) {
+            let id = BankID(owner: ObjectIdentifier(view), slot: slot)
+            let area = frame ?? view.bounds
+            guard area.width > 1, area.height > 1 else { return }
             guard seen.insert(id).inserted else { return }
-            let surface = Surface(bounds: view.bounds, radius: min(radius, min(view.bounds.width, view.bounds.height)/2),
+            let surface = Surface(bounds: area, radius: min(radius, min(area.width, area.height)/2),
                                   insetY: view.clipsToBounds ? 3.8 : 1.2)
             if let old = banks[id], old.owner === view, old.surface == surface, old.shape.superlayer === view.layer { return }
             banks[id]?.shape.removeFromSuperlayer()
@@ -213,7 +219,33 @@ final class WinterSnow: UIView {
                 }
             }
         }
-        func visit(_ view: UIView, inBar: Bool = false) {
+        // Find outer glass backgrounds before visiting controls. UIKit may draw the
+        // background as a sibling of the button stack, not as its superview.
+        @available(iOS 26, *)
+        func panels(in bar: UIView) -> [CGRect] {
+            var frames = [CGRect]()
+            func collect(_ view: UIView) {
+                guard !view.isHidden, view.alpha > 0.05 else { return }
+                if let visual = view as? UIVisualEffectView, visual.effect is UIGlassEffect {
+                    let box = view.convert(view.bounds, to: bar).integral
+                    if box.width >= 28, (28...110).contains(box.height), box.intersects(bar.bounds) {
+                        frames.append(box)
+                        return
+                    }
+                }
+                for child in view.subviews { collect(child) }
+            }
+            collect(bar)
+            var outer = [CGRect]()
+            for box in frames.sorted(by: { $0.width > $1.width }) {
+                if !outer.contains(where: { $0.insetBy(dx: -3, dy: -3).contains(CGPoint(x: box.midX, y: box.midY)) }) {
+                    outer.append(box)
+                }
+            }
+            return outer
+        }
+
+        func visit(_ view: UIView, inBar: Bool = false, excluding: [CGRect] = []) {
             guard !view.isHidden, view.alpha > 0.05, view.window === host,
                   !(view is UILabel || view is UIImageView) else { return }
             if let list = view as? UITableView {
@@ -224,6 +256,40 @@ final class WinterSnow: UIView {
             if view is UICollectionView { return }
             let rect = view.convert(view.bounds, to: self)
             guard rect.intersects(bounds), rect.minY < bottom else { return }
+            if excluding.contains(where: { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }),
+               view is UIControl || view is UIVisualEffectView || view is UITextView { return }
+            var occupied = excluding
+            if #available(iOS 26, *), view is UITabBar || view is UINavigationBar || view is UIToolbar || view is ConversationInputToolbar {
+                var islands = panels(in: view)
+                if let tabs = view as? UITabBar {
+                    // Treat the entire tab strip as one surface. Never follow the
+                    // moving selection capsule or tab item controls.
+                    if let strip = islands.first, strip.width >= 2 * strip.height && strip.width > tabs.bounds.width * 0.45 {
+                        islands = [strip] + Array(islands.dropFirst().filter {
+                            !$0.intersects(strip) && abs($0.width - $0.height) <= 8
+                        }.prefix(1))
+                    } else {
+                        let width = tabs.bounds.width
+                        let compact = traitCollection.horizontalSizeClass == .compact
+                        let h = min(62, tabs.bounds.height)
+                        let margin = min(20, width * 0.05)
+                        let hasSearch = compact && (tabs.items?.count ?? 0) > 4 && width > 245
+                        let extra = hasSearch ? h + 8 : 0
+                        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+                        let y = max(0, (tabs.bounds.height - tabs.safeAreaInsets.bottom - h) / 2)
+                        islands = [CGRect(x: margin + (rtl ? extra : 0), y: y, width: width - 2*margin - extra, height: h)]
+                        if hasSearch {
+                            islands.append(CGRect(x: rtl ? margin : width - margin - h, y: y, width: h, height: h))
+                        }
+                    }
+                }
+                for (index, island) in islands.enumerated() {
+                    let onScreen = view.convert(island, to: self)
+                    cover(view, radius: island.height/2, at: onScreen.minY, frame: island, slot: index + 1)
+                    occupied.append(onScreen.insetBy(dx: -2, dy: -2))
+                }
+                if view is UITabBar { return }
+            }
             let bar = inBar || view is UINavigationBar || view is UIToolbar || view is ConversationInputToolbar || view is UITabBar
             let field = view is UITextField || (view as? UITextView)?.isEditable == true
             if #unavailable(iOS 26) {
@@ -236,12 +302,14 @@ final class WinterSnow: UIView {
             if #available(iOS 26, *), let effect = view as? UIVisualEffectView {
                 glass = effect.effect is UIGlassEffect
             }
-            if (field || view is UIButton || glass || (bar && view is UIControl)),
+            let segment = view is UISegmentedControl
+            let capsule = (view as? UIButton)?.configuration?.cornerStyle == .capsule
+            if (field || view is UIButton || glass || segment || (bar && view is UIControl)),
                (28...160).contains(rect.height), rect.width >= 28,
-               bar || rect.minY < safeAreaInsets.top + 90 || rect.maxY > bottom - 150 {
+               bar || glass || segment || capsule || rect.minY < safeAreaInsets.top + 90 || rect.maxY > bottom - 150 {
                 var radius = view.layer.cornerRadius
                 if radius == 0 {
-                    if glass || bar || field || (view as? UIButton)?.configuration?.cornerStyle == .capsule {
+                    if glass || bar || field || segment || capsule {
                         radius = view.bounds.height / 2
                     } else if let button = view as? UIButton {
                         radius = button.configuration?.background.cornerRadius ?? 0
@@ -251,7 +319,7 @@ final class WinterSnow: UIView {
                 return
             }
             if view is UITextView { return }
-            for child in view.subviews { visit(child, inBar: bar) }
+            for child in view.subviews { visit(child, inBar: bar, excluding: occupied) }
         }
         if let content = controller.viewIfLoaded { visit(content) }
         for id in Array(banks.keys) where !seen.contains(id) {

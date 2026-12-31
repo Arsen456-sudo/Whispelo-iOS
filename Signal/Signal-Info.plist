@@ -44,6 +44,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>sgnl</string>
+				<string>whispelo</string>
 			</array>
 		</dict>
 	</array>
