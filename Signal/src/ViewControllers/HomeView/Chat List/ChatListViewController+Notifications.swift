@@ -268,6 +268,7 @@ extension ChatListViewController {
         AssertIsOnMainThread()
 
         reconcileExperienceUpgrades()
+        if viewState.chatListMode == .inbox { presentWhispIfNeeded() }
         updateShouldBeUpdatingView()
     }
 

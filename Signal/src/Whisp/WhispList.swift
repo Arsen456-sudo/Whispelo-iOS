@@ -17,8 +17,33 @@ final class WhispBackdrop: UIView {
         glow.locations = [0,0.32,0.65,1]
         layer.addSublayer(glow)
         apply(WhispStyle())
+        for event in [UIAccessibility.reduceMotionStatusDidChangeNotification,
+                      Notification.Name.NSProcessInfoPowerStateDidChange,
+                      UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(updateDrift(_:)), name: event, object: nil)
+        }
     }
     required init?(coder: NSCoder) { nil }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateDrift(Notification(name: UIApplication.didBecomeActiveNotification))
+    }
+    @objc private func updateDrift(_ note: Notification) {
+        let key = "whispDrift"
+        guard window != nil, note.name != UIApplication.willResignActiveNotification,
+              UIApplication.shared.applicationState == .active,
+              !UIAccessibility.isReduceMotionEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            glow.removeAnimation(forKey: key)
+            return
+        }
+        guard glow.animation(forKey: key) == nil else { return }
+        let drift = CAKeyframeAnimation(keyPath: "transform")
+        drift.values = [CGPoint.zero, CGPoint(x: 44,y: 22), CGPoint(x: 8,y: 54), CGPoint(x: -38,y: 14), CGPoint.zero].map { NSValue(caTransform3D: CATransform3DMakeTranslation($0.x, $0.y, 0)) }
+        drift.calculationMode = .cubic
+        drift.duration = 24
+        drift.repeatCount = .infinity
+        glow.add(drift, forKey: key)
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         let side = max(bounds.width*1.35, bounds.height*0.88)
@@ -33,8 +58,8 @@ final class WhispBackdrop: UIView {
         lower = style.blend
         let p = WhispPalette.get(palette)
         let shade = lower < 0 ? p.shade : WhispPalette.get(lower).shade
-        let colors = [p.sky.withAlphaComponent(0.51),p.sky.withAlphaComponent(0.3),
-                      shade.withAlphaComponent(0.14),shade.withAlphaComponent(0)].map { $0.cgColor }
+        let colors = [p.sky.withAlphaComponent(0.28),p.sky.withAlphaComponent(0.17),
+                      shade.withAlphaComponent(0.075),shade.withAlphaComponent(0)].map { $0.cgColor }
         if window != nil, !UIAccessibility.isReduceMotionEnabled {
             let anim = CABasicAnimation(keyPath: "colors")
             anim.fromValue = glow.presentation()?.colors ?? glow.colors
@@ -125,10 +150,22 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
         table.translatesAutoresizingMaskIntoConstraints = false
         table.rowHeight = UITableView.automaticDimension
         table.estimatedRowHeight = 58
-        table.contentInsetAdjustmentBehavior = .never
+        table.contentInsetAdjustmentBehavior = pinned ? .never : .automatic
         table.contentInset.bottom = 22
         view.addSubview(table)
         let safe = view.safeAreaLayoutGuide
+        setContentScrollView(table, for: .top)
+        if #available(iOS 26, *) {
+            table.topEdgeEffect.style = .soft
+            if pinned {
+                let edge = UIScrollEdgeElementContainerInteraction()
+                edge.scrollView = table
+                edge.edge = .top
+                hero.addInteraction(edge)
+                table.contentInset.top = 32
+                table.verticalScrollIndicatorInsets.top = 32
+            }
+        }
         if pinned {
             hero.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(hero)
@@ -136,10 +173,10 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
                 hero.topAnchor.constraint(equalTo: safe.topAnchor),
                 hero.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
                 hero.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-                table.topAnchor.constraint(equalTo: hero.bottomAnchor)
+                table.topAnchor.constraint(equalTo: hero.bottomAnchor, constant: -table.contentInset.top)
             ])
         } else {
-            table.topAnchor.constraint(equalTo: safe.topAnchor).isActive = true
+            table.topAnchor.constraint(equalTo: view.topAnchor).isActive = true
             table.tableHeaderView = hero
         }
         NSLayoutConstraint.activate([

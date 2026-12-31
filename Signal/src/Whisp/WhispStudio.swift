@@ -95,14 +95,12 @@ final class WhispStudio: WhispList {
     private func picker(_ title: String, choices: [String], levels: [Int], index: Int, auto: String? = nil, change: @escaping (Int) -> Void) -> Row {
         let button = UIButton(type: .system)
         let current = choices.indices.contains(index) ? choices[index] : (auto ?? title)
-        var config: UIButton.Configuration
-        if #available(iOS 26, *) { config = .glass() } else { config = .gray() }
+        var config = UIButton.Configuration.plain()
         config.title = current
         config.image = UIImage(systemName: "chevron.up.chevron.down")
         config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption2)
         config.imagePlacement = .trailing
         config.imagePadding = 6
-        config.cornerStyle = .capsule
         config.buttonSize = .small
         button.configuration = config
         button.tintColor = .white

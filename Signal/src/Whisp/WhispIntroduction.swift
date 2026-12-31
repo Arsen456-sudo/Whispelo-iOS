@@ -67,6 +67,17 @@ final class WhispIntroduction: UIViewController {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
+        view.bringSubviewToFront(bar)
+        if #available(iOS 26, *) {
+            let edge = UIScrollEdgeElementContainerInteraction()
+            edge.edge = .top
+            edge.scrollView = scroll
+            bar.addInteraction(edge)
+            scroll.topEdgeEffect.style = .soft
+            scroll.contentInsetAdjustmentBehavior = .never
+            scroll.contentInset.top = 48
+            scroll.verticalScrollIndicatorInsets.top = 48
+        }
         content.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(content)
         let safe = view.safeAreaLayoutGuide
@@ -85,7 +96,7 @@ final class WhispIntroduction: UIViewController {
             footer.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-12),
             scroll.leadingAnchor.constraint(equalTo:bar.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo:bar.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo:bar.bottomAnchor,constant:4),
+            scroll.topAnchor.constraint(equalTo:bar.bottomAnchor,constant:4-scroll.contentInset.top),
             scroll.bottomAnchor.constraint(equalTo:footer.topAnchor,constant:-4),
             content.topAnchor.constraint(equalTo:guide.topAnchor,constant:8),
             content.bottomAnchor.constraint(equalTo:guide.bottomAnchor,constant:-14),
@@ -126,7 +137,7 @@ final class WhispIntroduction: UIViewController {
         back.isHidden = page == 0
         skip.configuration?.title = replay ? "Закрити" : (page == 6 ? "Можливо, пізніше" : "Пропустити")
         nextButton.configuration?.title = page < 6 ? "Далі" : (replay ? "Готово" : "Увімкнути Whisp")
-        scroll.setContentOffset(.zero,animated:false)
+        scroll.setContentOffset(CGPoint(x:0,y:-scroll.contentInset.top),animated:false)
         for label in [heading,bodyText] {
             UIView.transition(with:label,duration:reduced ? 0 : 0.26,options:[.transitionCrossDissolve,.beginFromCurrentState]) {
                 label.text = label === self.heading ? self.pagesText[index].0 : self.pagesText[index].1

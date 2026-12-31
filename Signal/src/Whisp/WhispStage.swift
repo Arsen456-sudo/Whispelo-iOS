@@ -8,7 +8,14 @@ import UIKit
 private struct WhispAsset: Decodable {
     struct Surface: Decodable {
         let p, n: Data
-        func geometry(_ indices: Data, uv: Data) -> SCNGeometry {
+        let outline: Data?
+        func geometry(_ indices: Data, uv: Data, ink: Bool = false) -> SCNGeometry {
+            if ink, let outline {
+                let source = SCNGeometrySource(data: outline, semantic: .vertex, vectorCount: outline.count / 12,
+                    usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+                let triangles = SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: indices.count / 6, bytesPerIndex: 2)
+                return SCNGeometry(sources: [source], elements: [triangles])
+            }
             let kinds: [SCNGeometrySource.Semantic] = uv.isEmpty ? [.vertex,.normal] : [.vertex,.normal,.texcoord]
             let sources = kinds.enumerated().map { i, semantic in
                 SCNGeometrySource(data: [p, n, uv][i], semantic: semantic, vectorCount: p.count / 12,
@@ -49,7 +56,7 @@ private struct WhispAsset: Decodable {
 final class WhispStage {
     private static let library: WhispAsset? = {
         guard let data = NSDataAsset(name: "WhispMotionV2")?.data else { return nil }
-        return try? JSONDecoder().decode(WhispAsset.self, from: data)
+        return try? PropertyListDecoder().decode(WhispAsset.self, from: data)
     }()
     private let asset: WhispAsset
     let view = SCNView(frame: .zero)
@@ -58,8 +65,15 @@ final class WhispStage {
     private var lastMotion: WhispMotion?
     private var lastStart = -1.0
     private var start = 0.0
-    private var snapshot = [Int: [Float]]()
-    private var current = [Int: [Float]]()
+    private typealias Sample = SIMD16<Float>
+    private var snapshot = [Int: Sample]()
+    private var current = [Int: Sample]()
+    private var result = [Int: Sample]()
+    private var inkMorph: SCNMorpher?
+    private var cachedClip: WhispAsset.Clip?
+    private var inkBody = -1
+    private var orb = -1
+    private var impulse = -1
     private var previousStyle: WhispStyle?
     private var bodyMaterial: SCNMaterial?
     private var orbMaterial: SCNMaterial?
@@ -78,7 +92,9 @@ final class WhispStage {
         view.backgroundColor = .clear
         view.isOpaque = false
         view.isUserInteractionEnabled = false
-        view.antialiasingMode = compact ? .none : .multisampling2X
+        view.antialiasingMode = .none
+        view.rendersContinuously = false
+        view.contentScaleFactor = compact ? 2 : min(2.5, UIScreen.main.scale)
         view.preferredFramesPerSecond = 30
         view.scene = world
         let eye = SCNNode()
@@ -86,9 +102,8 @@ final class WhispStage {
         eye.position = SCNVector3(0, 0.05, 9)
         camera.usesOrthographicProjection = true
         camera.orthographicScale = compact ? 2.52 : 2.94
-        camera.wantsHDR = !compact
-        camera.bloomThreshold = 1.1
-        camera.bloomBlurRadius = 7
+        camera.wantsHDR = false
+        camera.bloomIntensity = 0
         world.rootNode.addChildNode(eye)
         view.pointOfView = eye
         func light(_ type: SCNLight.LightType, _ power: CGFloat, _ x: Float, _ y: Float) {
@@ -100,13 +115,18 @@ final class WhispStage {
             node.eulerAngles = SCNVector3(x,y,0)
             world.rootNode.addChildNode(node)
         }
-        light(.ambient, 480, 0, 0)
-        light(.directional, 890, -0.68, -0.6)
-        light(.directional, 580, -0.24, 2.25)
+        light(.ambient, 370, 0, 0)
+        light(.directional, 665, -0.68, -0.6)
+        let ink = SCNMaterial()
+        ink.lightingModel = .constant
+        ink.diffuse.contents = UIColor.black
+        ink.cullMode = .front
         var cache = [Int: SCNGeometry]()
         for (i, def) in data.nodes.enumerated() {
             let node = nodes[i]
+            if compact && def.fx { continue }
             node.name = def.name
+            if def.name == "Impulse" { impulse = i }
             (def.parent < 0 ? world.rootNode : nodes[def.parent]).addChildNode(node)
             node.isHidden = true
             guard def.mesh >= 0 else { continue }
@@ -121,16 +141,32 @@ final class WhispStage {
                 mat.diffuse.contents = color
                 mat.lightingModel = .blinn
                 mat.shininess = 0.36
-                mat.specular.contents = UIColor.white.withAlphaComponent(0.45)
+                mat.specular.contents = UIColor(white: 0.12, alpha: 1)
                 if def.fx {
-                    mat.emission.contents = color
+                    mat.lightingModel = .constant
                     mat.isDoubleSided = true
                 }
-                if def.name.hasPrefix("Whispelo") { bodyMaterial = mat }
-                if def.name.hasPrefix("Energy") { orbMaterial = mat }
+                if def.name.hasPrefix("Whispelo") { bodyMaterial = mat; inkBody = i }
+                if def.name.hasPrefix("Energy") { orbMaterial = mat; orb = i }
                 geo.materials = [mat]
                 node.geometry = geo
                 cache[def.mesh] = geo
+            }
+            // Draw only the back faces of a shell offset along the original normals.
+            // Its signed deltas follow the same deformations as the body.
+            if mesh.base.outline != nil {
+                let hull = mesh.base.geometry(mesh.indices, uv: Data(), ink: true)
+                hull.materials = [ink]
+                let border = SCNNode(geometry: hull)
+                border.renderingOrder = 1
+                node.addChildNode(border)
+                if !mesh.targets.isEmpty {
+                    let morph = SCNMorpher()
+                    morph.calculationMode = .additive
+                    morph.targets = mesh.targets.map { $0.geometry(mesh.indices, uv: Data(), ink: true) }
+                    border.morpher = morph
+                    inkMorph = morph
+                }
             }
             if !mesh.targets.isEmpty {
                 let morph = SCNMorpher()
@@ -142,6 +178,7 @@ final class WhispStage {
     }
 
     private func palette(_ style: WhispStyle, time: Double, reduced: Bool) {
+        if style == previousStyle && lastMix == 1 { return }
         let p = WhispPalette.get(style.color)
         let orb = style.orb < 0 ? p.orb : WhispPalette.get(style.orb).orb
         if style != previousStyle {
@@ -167,7 +204,6 @@ final class WhispStage {
         orb.getRed(&x, green: &y, blue: &z, alpha: nil)
         orbColor = UIColor(red: r+(x-r)*a, green: g+(y-g)*a, blue: b+(z-b)*a, alpha: 1)
         orbMaterial?.diffuse.contents = orbColor
-        orbMaterial?.emission.contents = orbColor
         if let old = priorTexture, let texture, a < 1 {
             bodyMaterial?.diffuse.contents = UIGraphicsImageRenderer(size: texture.size).image { _ in
                 old.draw(at: .zero)
@@ -177,7 +213,8 @@ final class WhispStage {
     }
 
     func update(_ pose: WhispPose, motion: WhispMotion, since: Double, time: Double, reduced: Bool, compact: Bool, touch: Double) {
-        guard let clip = asset.motions[String(describing: motion)] else { return }
+        if motion != lastMotion { cachedClip = asset.motions[String(describing: motion)] }
+        guard let clip = cachedClip else { return }
         if motion != lastMotion || since != lastStart {
             snapshot = current
             lastMotion = motion
@@ -198,25 +235,29 @@ final class WhispStage {
         SCNTransaction.disableActions = true
         defer { SCNTransaction.commit() }
         palette(pose.style, time: time, reduced: reduced)
-        camera.bloomIntensity = CGFloat(strength * 0.5)
-        let energy = clip.parameters["energy"]?[i] ?? 0
-        orbMaterial?.emission.intensity = CGFloat(strength)*max(0,0.25+CGFloat(energy))
-        var result = [Int: [Float]]()
+        result.removeAll(keepingCapacity: true)
+        let showEffects = !compact && strength > 0
         for track in clip.tracks {
-            var v = [Float](repeating: 0, count: 13)
-            track.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-                let values = bytes.bindMemory(to: Float.self)
-                let l = values.count == 13 ? 0 : i*13
-                let h = values.count == 13 ? 0 : j*13
-                for k in 0..<13 { v[k] = values[l+k]*(1-a)+values[h+k]*a }
-            }
             let def = asset.nodes[track.node]
-            if def.name.hasPrefix("Whispelo") {
+            if def.fx && (!showEffects || (pose.style.atmosphere == 1 && track.node != impulse)) { continue }
+            var v = Sample.zero
+            track.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                // Binary property list blobs need not be aligned to Float boundaries.
+                let l = bytes.count == 52 ? 0 : i*52
+                let h = bytes.count == 52 ? 0 : j*52
+                for k in 0..<13 {
+                    let lo = bytes.loadUnaligned(fromByteOffset: l+k*4, as: Float.self)
+                    if l == h { v[k] = lo; continue }
+                    let hi = bytes.loadUnaligned(fromByteOffset: h+k*4, as: Float.self)
+                    v[k] = lo+(hi-lo)*a
+                }
+            }
+            if track.node == inkBody {
                 let stage = Float(pose.form)*0.032
                 v[10] += stage
                 v[11] += stage
                 v[12] -= stage
-            } else if def.name.hasPrefix("Energy") {
+            } else if track.node == orb {
                 for k in 3...5 { v[k] *= 1+Float(pose.form)*0.043 }
             }
             if motion == .touched && touch < 0 {
@@ -224,7 +265,7 @@ final class WhispStage {
                 if def.name.hasPrefix("Touched") { v[0] *= -1 }
             }
             if def.fx {
-                let amount = pose.style.atmosphere == 2 && !compact ? Float(strength/0.7) : 0
+                let amount = Float(strength/0.7)
                 for k in 3...5 { v[k] *= min(1,amount) }
             }
             if blend < 1 {
@@ -241,27 +282,31 @@ final class WhispStage {
                 for k in 3...5 { v[k] *= 1-blend }
                 result[id] = v
             }
-        } else { snapshot.removeAll(keepingCapacity: true) }
+        } else if !snapshot.isEmpty { snapshot.removeAll(keepingCapacity: true) }
         for id in current.keys where result[id] == nil { nodes[id].isHidden = true }
         for (id,v) in result {
             let node = nodes[id]
-            node.isHidden = v[3] < 0.00015
-            if node.isHidden { continue }
+            if current[id] == v && id != impulse { continue }
+            let hidden = v[3] < 0.00015
+            if node.isHidden != hidden { node.isHidden = hidden }
+            if hidden { continue }
             node.simdPosition = SIMD3(v[0],v[1],v[2])
             node.simdScale = SIMD3(v[3],v[4],v[5])
             node.simdOrientation = simd_normalize(simd_quatf(ix: v[6], iy: v[7], iz: v[8], r: v[9]))
             if let morph = node.morpher {
                 for k in morph.targets.indices {
-                    morph.setWeight(CGFloat(v[10+k]), forTargetAt: k)
+                    let weight = CGFloat(v[10+k])
+                    morph.setWeight(weight, forTargetAt: k)
+                    if id == inkBody { inkMorph?.setWeight(weight, forTargetAt: k) }
                 }
             }
-            if asset.nodes[id].name == "Impulse" {
+            if id == impulse {
                 let wave = clip.parameters["wave"]?[i] ?? 0
                 let r = clip.parameters["radius"]?[i] ?? 0
                 node.opacity = CGFloat(0.56*wave*(1-r*r*r))
             }
         }
-        current = result
+        swap(&current, &result)
         view.setNeedsDisplay()
     }
 }

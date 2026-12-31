@@ -102,7 +102,8 @@ final class WhispCanvas: UIView {
         }
         guard let stage else { return }
         let side = min(bounds.width, bounds.height)
-        stage.view.frame = CGRect(x: bounds.midX-side/2, y: bounds.midY-side/2, width: side, height: side)
+        let targetFrame = CGRect(x: bounds.midX-side/2, y: bounds.midY-side/2, width: side, height: side)
+        if stage.view.frame != targetFrame { stage.view.frame = targetFrame }
         let motion = exitTime == nil ? machine.current : WhispMotion.hidden
         if motion != displayed {
             settleUntil = t + 0.4
@@ -186,7 +187,7 @@ final class WhispCanvas: UIView {
             link.add(to: .main, forMode: .common)
             clock = link
         }
-        let fps: Float = low || reduced ? 24 : 30
+        let fps: Float = low || reduced ? 20 : 30
         clock?.preferredFrameRateRange = CAFrameRateRange(minimum: min(20, fps), maximum: fps, preferred: fps)
     }
 
@@ -238,11 +239,11 @@ final class WhispCanvas: UIView {
         let now = CACurrentMediaTime()
         let dt = min(0.08, now - last)
         last = now
-        if !isOnScreen { stop(); return }
+        if isHidden || !isOnScreen { stop(); return }
         t += dt
         machine.tick(t)
-        if t > nextBlink + 0.22 { nextBlink = t + .random(in: 2.6...7.3) }
-        if t > nextLook {
+        if stage == nil && t > nextBlink + 0.22 { nextBlink = t + .random(in: 2.6...7.3) }
+        if stage == nil && t > nextLook {
             nextLook = t + .random(in: 3...8)
             target = .random(in: -1...1)
         }
@@ -252,10 +253,13 @@ final class WhispCanvas: UIView {
             else { machine.play(Bool.random() ? .curious : .happy, at: t) }
         }
         if !preview && machine.base == .relaxed && t - touchedAt < 1 { machine.rest(.idle, at: t) }
-        gaze += (target - gaze) * min(1, dt * 5)
-        sleep += (depth(machine.base) - sleep) * min(1, dt * 3)
         renderStage()
-        if stage == nil { setNeedsDisplay() }
+        if stage == nil {
+            gaze += (target - gaze) * min(1, dt * 5)
+            sleep += (depth(machine.base) - sleep) * min(1, dt * 3)
+            setNeedsDisplay()
+        }
+        if let exitTime, t - exitTime >= 1.4 { stop(); return }
         if (compact || reduced) && machine.current.duration == 0 && t - transition >= 1 && t >= settleUntil { stop() }
     }
 
@@ -410,6 +414,9 @@ final class WhispCanvas: UIView {
                     }
                 }
                 g.restoreGState()
+                UIColor.black.setStroke()
+                path.lineWidth = micro ? 5 : 1.65
+                path.stroke()
                 let blinkAt = (m == .messageReaction || m == .greeting) ? machine.start + 0.09 : nextBlink
                 let blink = moving ? max(0, 1 - abs(t - blinkAt - 0.1) * 10) : 0
                 let shut = max(blink, max(calm * 1.28, birth ? 1 - smooth((u - 0.58) * 8) : 0))
@@ -440,13 +447,16 @@ final class WhispCanvas: UIView {
                 g.restoreGState()
             }
             let radius = 14 + stage * 0.6 + pulse * 3 + (birth ? 2 * sin(phase*9) : 0) - d * 3
-            glow(orbX,orbY,radius*2.1,fx * (0.38 + pulse * 0.4))
+
             g.saveGState()
             g.addEllipse(in: CGRect(x: orbX-radius, y: orbY-radius, width: 2*radius, height: 2*radius))
             g.clip()
             g.drawRadialGradient(gradient("orb", [.white,orb,shade], [0,0.48,1]), startCenter: .init(x:orbX-5,y:orbY-6),
                                  startRadius: 0, endCenter: .init(x:orbX,y:orbY), endRadius: radius, options: [.drawsAfterEndLocation])
             g.restoreGState()
+            UIColor.black.setStroke()
+            g.setLineWidth(micro ? 4 : 1.6)
+            g.strokeEllipse(in: CGRect(x: orbX-radius, y: orbY-radius, width: 2*radius, height: 2*radius))
             if opacity < 1 { g.endTransparencyLayer() }
             g.restoreGState()
         }

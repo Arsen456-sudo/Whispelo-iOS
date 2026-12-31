@@ -155,13 +155,22 @@ extension UIViewController {
     }
 }
 
+@MainActor
+private enum WhispLaunchPreview {
+    // Temporary preview switch. The saved onboarding state remains authoritative when disabled.
+    static let everyLaunch = true
+    static var presented = false
+}
+
 extension ChatListViewController {
     func presentWhispIfNeeded() {
-        guard viewIfLoaded?.window != nil, presentedViewController == nil,
-              navigationController?.topViewController === self, UIApplication.shared.applicationState == .active else { return }
-        let page = DependenciesBridge.shared.db.read { WhispRepository.page($0) }
-        guard (0...6).contains(page) else { return }
-        let controller = WhispIntroduction(page: page, replay: false)
+        guard !WhispLaunchPreview.presented, viewIfLoaded?.window != nil,
+              navigationController?.topViewController === self else { return }
+        guard UIApplication.shared.applicationState == .active, presentedViewController == nil else { return }
+        let (saved, enabled) = DependenciesBridge.shared.db.read { (WhispRepository.page($0), WhispRepository.enabled($0)) }
+        guard WhispLaunchPreview.everyLaunch || (0...6).contains(saved) else { return }
+        WhispLaunchPreview.presented = true
+        let controller = WhispIntroduction(page: WhispLaunchPreview.everyLaunch ? 0 : saved, replay: enabled)
         controller.modalPresentationStyle = .fullScreen
         present(controller, animated: true)
     }
