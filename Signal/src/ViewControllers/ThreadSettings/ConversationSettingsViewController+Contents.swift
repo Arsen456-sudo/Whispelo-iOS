@@ -55,6 +55,24 @@ extension ConversationSettingsViewController {
         }
 
         // Main section.
+        if let id = HolidayBadge.accountID(for: thread) {
+            mainSection.add(HolidayBadge.idRow(id))
+            if !isNoteToSelf {
+                let badge = HolidayBadge.firstStar
+                let visible = DependenciesBridge.shared.db.read { badge.isVisible(for: id, tx: $0) }
+                mainSection.add(.item(
+                    icon: .profileBadges,
+                    name: "Перша зоря 2027",
+                    subtitle: visible ? "Прибрати бейдж на цьому пристрої" : "Показувати бейдж на цьому пристрої",
+                    accessoryType: visible ? .checkmark : .none,
+                    actionBlock: { [weak self] in
+                        guard let self, HolidayBadge.accountID(for: self.thread) == id else { return }
+                        badge.assign(to: id, enabled: !visible)
+                        self.updateTableContents()
+                    },
+                ))
+            }
+        }
         addDisappearingMessagesItemIfNecessary(to: mainSection)
         addNicknameItemIfNecessary(to: mainSection)
         addColorAndWallpaperSettingsItemIfNecessary(to: mainSection)

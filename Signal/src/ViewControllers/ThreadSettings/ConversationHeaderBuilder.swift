@@ -602,10 +602,19 @@ struct ConversationHeaderBuilder {
 
     private func buildThreadNameLabel() -> UIView {
         // This would have font and text color.
-        let title = delegate.threadAttributedString(
+        let title = NSMutableAttributedString(attributedString: delegate.threadAttributedString(
             renderLocalUserAsNoteToSelf: options.contains(.renderLocalUserAsNoteToSelf),
             tx: transaction,
-        )
+        ))
+        if let id = HolidayBadge.accountID(for: delegate.thread),
+           HolidayBadge.firstStar.isVisible(for: id, tx: transaction),
+           let badge = HolidayBadge.firstStar.image {
+            let attachment = NSTextAttachment()
+            attachment.image = badge
+            attachment.bounds = CGRect(x: 0, y: -5, width: 30, height: 30)
+            title.append(NSAttributedString(string: "\u{00A0}"))
+            title.append(NSAttributedString(attachment: attachment))
+        }
         guard delegate.canTapThreadName else {
             let titleLabel = UILabel()
             titleLabel.attributedText = title

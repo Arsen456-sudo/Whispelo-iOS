@@ -250,6 +250,16 @@ class ProfileSettingsViewController: OWSTableViewController2 {
             contents.add(avatarSection)
         }
 
+        if let accountID = DependenciesBridge.shared.db.read(block: { HolidayBadge.localAccountID($0) }) {
+            mainSection.add(HolidayBadge.idRow(accountID))
+            mainSection.add(.disclosureItem(
+                icon: .profileBadges,
+                withText: "Профілі з бейджем «Перша зоря»",
+                actionBlock: { [weak self] in
+                    self?.navigationController?.pushViewController(HolidayBadgeOwners(style: .insetGrouped), animated: true)
+                },
+            ))
+        }
         mainSection.footerTitle = OWSLocalizedString(
             "PROFILE_VIEW_PROFILE_DESCRIPTION",
             comment: "Description of the user profile.",

@@ -222,11 +222,17 @@ final class WinterSnow: UIView {
         // Find outer glass backgrounds before visiting controls. UIKit may draw the
         // background as a sibling of the button stack, not as its superview.
         @available(iOS 26, *)
+        func hasGlass(_ view: UIView) -> Bool {
+            if let visual = view as? UIVisualEffectView { return visual.effect is UIGlassEffect }
+            if let button = view as? UIButton { return button.configuration?.background.visualEffect is UIGlassEffect }
+            return false
+        }
+        @available(iOS 26, *)
         func panels(in bar: UIView) -> [CGRect] {
             var frames = [CGRect]()
             func collect(_ view: UIView) {
                 guard !view.isHidden, view.alpha > 0.05 else { return }
-                if let visual = view as? UIVisualEffectView, visual.effect is UIGlassEffect {
+                if hasGlass(view) {
                     let box = view.convert(view.bounds, to: bar).integral
                     if box.width >= 28, (28...110).contains(box.height), box.intersects(bar.bounds) {
                         frames.append(box)
@@ -245,6 +251,15 @@ final class WinterSnow: UIView {
             return outer
         }
 
+        func coverUpperGlass(in view: UIView) {
+            if #available(iOS 26, *) {
+                for (index, frame) in panels(in: view).enumerated() {
+                    let y = view.convert(frame, to: self).minY
+                    cover(view, radius: frame.height / 2, at: y, frame: frame, slot: index + 1)
+                }
+            }
+        }
+
         func visit(_ view: UIView, inBar: Bool = false, excluding: [CGRect] = []) {
             guard !view.isHidden, view.alpha > 0.05, view.window === host,
                   !(view is UILabel || view is UIImageView) else { return }
@@ -258,8 +273,16 @@ final class WinterSnow: UIView {
             guard rect.intersects(bounds), rect.minY < bottom else { return }
             if excluding.contains(where: { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }),
                view is UIControl || view is UIVisualEffectView || view is UITextView { return }
+            let upperBar = view is UINavigationBar || (view is UIToolbar && rect.midY < bounds.midY)
+            let upperControl = rect.midY < safeAreaInsets.top + 106 && !inBar
+            if upperBar {
+                // A navigation item can contain a portrait, glyph, label and hit target.
+                // Only the outer glass owns a bank, even when UIKit uses sibling views.
+                coverUpperGlass(in: view)
+                return
+            }
             var occupied = excluding
-            if #available(iOS 26, *), view is UITabBar || view is UINavigationBar || view is UIToolbar || view is ConversationInputToolbar {
+            if #available(iOS 26, *), view is UITabBar || view is UIToolbar || view is ConversationInputToolbar {
                 var islands = panels(in: view)
                 if let tabs = view as? UITabBar {
                     // Treat the entire tab strip as one surface. Never follow the
@@ -290,7 +313,7 @@ final class WinterSnow: UIView {
                 }
                 if view is UITabBar { return }
             }
-            let bar = inBar || view is UINavigationBar || view is UIToolbar || view is ConversationInputToolbar || view is UITabBar
+            let bar = inBar || view is UIToolbar || view is ConversationInputToolbar || view is UITabBar
             let field = view is UITextField || (view as? UITextView)?.isEditable == true
             if #unavailable(iOS 26) {
                 if view is UITabBar || view is UIToolbar {
@@ -299,14 +322,16 @@ final class WinterSnow: UIView {
                 }
             }
             var glass = false
-            if #available(iOS 26, *), let effect = view as? UIVisualEffectView {
-                glass = effect.effect is UIGlassEffect
+            if #available(iOS 26, *) { glass = hasGlass(view) }
+            if upperControl, !glass, view is UIControl || view is UITextView {
+                coverUpperGlass(in: view)
+                return
             }
             let segment = view is UISegmentedControl
             let capsule = (view as? UIButton)?.configuration?.cornerStyle == .capsule
             if (field || view is UIButton || glass || segment || (bar && view is UIControl)),
                (28...160).contains(rect.height), rect.width >= 28,
-               bar || glass || segment || capsule || rect.minY < safeAreaInsets.top + 90 || rect.maxY > bottom - 150 {
+               bar || glass || segment || capsule || rect.maxY > bottom - 150 {
                 var radius = view.layer.cornerRadius
                 if radius == 0 {
                     if glass || bar || field || segment || capsule {
