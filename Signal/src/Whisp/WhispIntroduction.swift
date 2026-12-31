@@ -23,13 +23,13 @@ final class WhispIntroduction: UIViewController {
     }
     private lazy var skip = whispButton(replay ? "Закрити" : "Пропустити") { [weak self] in self?.finish(false) }
     private let pagesText = [
-        ("Знайомся, це Whisp.", "Маленька жива істота, яка з’являється у ваших розмовах і розвивається разом із вами."),
-        ("Спілкуйтеся. Розвивайтеся разом.", "Коли ви обмінюєтеся повідомленнями, Whisp отримує енергію. З кожною спільною взаємодією він поступово розвивається."),
-        ("Відпочивайте, коли хочете.", "Не потрібно писати щодня. Якщо ви зробите перерву, Whisp просто засне. Увесь ваш прогрес залишиться з вами."),
-        ("Кожен Whisp — унікальний.", "Відкривайте нові кольори, форми та особливості. Створіть персонажа, який відображає саме вашу розмову."),
-        ("Більше спільних моментів.", "Розвивайте Whisp удвох або разом із друзями у групах. Кожна розмова може мати власного персонажа. У великих групах достатньо частини учасників."),
-        ("Ваші розмови залишаються вашими.", "Whisp не читає змісту повідомлень. Для розвитку враховуються тип і час події та ідентифікатори повідомлень і учасників."),
-        ("Готовий оживити свої розмови?", "Ви самі вибираєте чати в їхніх профілях. Поки що Whisp зберігається лише на цьому пристрої. Інші учасники його не бачать.")
+        ("Whisp у вашому чаті", "Для кожної розмови можна створити свого Віспа. Він росте, коли ви спілкуєтеся."),
+        ("Як росте Вісп", "Обмінюйтеся повідомленнями й телефонуйте одне одному. Так Вісп отримує досвід і переходить на нові рівні."),
+        ("Час відпочити", "Під час паузи Вісп засинає. Коли ви знову обміняєтеся повідомленнями, він прокинеться з тим самим рівнем і кольорами."),
+        ("Оберіть колір", "Торкніться кольору, щоб приміряти його. З кожним рівнем ви наближаєтеся до нових палітр і форм."),
+        ("Вісп у групах", "Для розвитку Віспа достатньо, щоб поспілкувалася частина групи. Наприклад, у чаті з восьми людей вистачить чотирьох."),
+        ("Приватність розмов", "Вісп не читає повідомлень. Для підрахунку досвіду він враховує тип і час події та ідентифікатори повідомлень і учасників."),
+        ("Додайте Віспа до чату", "Відкрийте профіль розмови й виберіть Whisp. Вісп зберігається лише на цьому пристрої, тож інші учасники його не бачать."),
     ]
 
 
@@ -48,16 +48,54 @@ final class WhispIntroduction: UIViewController {
         backdrop.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         view.addSubview(backdrop)
         canvas.preview = true
-        let bar = UIStackView(arrangedSubviews:[back,UIView(),skip])
+        let spacer = UIView()
+        let bar = UIStackView(arrangedSubviews: [back, spacer, skip])
+        bar.distribution = .fill
+        bar.alignment = .center
         let footer = UIStackView(arrangedSubviews:[pages,nextButton])
         footer.axis = .vertical
         footer.spacing = 8
         let content = UIStackView(arrangedSubviews:[canvas,heading,bodyText,demo])
         content.axis = .vertical
+        scroll.alwaysBounceHorizontal = false
+        scroll.showsHorizontalScrollIndicator = false
+        heading.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 24, weight: .semibold))
+        for label in [heading, bodyText] {
+            label.lineBreakMode = .byWordWrapping
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
+        bar.spacing = 8
+        skip.configuration?.titleLineBreakMode = .byWordWrapping
+        nextButton.configuration?.titleLineBreakMode = .byWordWrapping
+        back.configuration?.image = UIImage(systemName: "chevron.backward")
+        back.configuration?.title = nil
+        back.configuration?.baseForegroundColor = .white
+        back.accessibilityLabel = "Назад"
+        let square = back.widthAnchor.constraint(equalToConstant: 44)
+        square.priority = UILayoutPriority(999)
+        square.isActive = true
+        back.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        back.configuration?.contentInsets = .zero
+        for button in [skip, nextButton] {
+            button.configuration?.contentInsets = .init(top: 10, leading: 16, bottom: 10, trailing: 16)
+            button.titleLabel?.numberOfLines = 0
+            button.titleLabel?.textAlignment = .center
+        }
         content.spacing = 16
         demo.alignment = .center
         demo.distribution = .equalSpacing
-        bodyText.textColor = .secondaryLabel
+        heading.accessibilityTraits.insert(.header)
+        heading.accessibilityIdentifier = "Whisp.Intro.heading"
+        bodyText.accessibilityIdentifier = "Whisp.Intro.text"
+        nextButton.accessibilityIdentifier = "Whisp.Intro.next"
+        skip.accessibilityIdentifier = "Whisp.Intro.skip"
+        bodyText.textColor = UIColor(white: 0.84, alpha: 1)
+        pages.accessibilityLabel = "Сторінка знайомства"
+        pages.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        demo.spacing = 8
+        content.setCustomSpacing(8, after: heading)
+        content.setCustomSpacing(24, after: bodyText)
         pages.numberOfPages = pagesText.count
         pages.addAction(UIAction { [weak self] _ in
             guard let self else { return }
@@ -83,14 +121,16 @@ final class WhispIntroduction: UIViewController {
         let safe = view.safeAreaLayoutGuide
         let frame = scroll.frameLayoutGuide
         let guide = scroll.contentLayoutGuide
-        let width = bar.widthAnchor.constraint(equalTo: safe.widthAnchor,constant:-44)
-        width.priority = .defaultHigh
-        let height = canvas.heightAnchor.constraint(equalTo:safe.heightAnchor,multiplier:0.36)
+        let width = bar.widthAnchor.constraint(equalTo: safe.widthAnchor,constant:-48)
+        width.priority = UILayoutPriority(999)
+        let height = canvas.heightAnchor.constraint(equalTo:safe.heightAnchor,multiplier:0.38)
         height.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            width, height, bar.widthAnchor.constraint(lessThanOrEqualToConstant:520),
+            width, height,
+            bar.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            bar.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -48),
             bar.centerXAnchor.constraint(equalTo:safe.centerXAnchor),
-            bar.topAnchor.constraint(equalTo:safe.topAnchor,constant:6),
+            bar.topAnchor.constraint(equalTo:safe.topAnchor,constant:8),
             footer.leadingAnchor.constraint(equalTo:bar.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo:bar.trailingAnchor),
             footer.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-12),
@@ -103,7 +143,7 @@ final class WhispIntroduction: UIViewController {
             content.leadingAnchor.constraint(equalTo:guide.leadingAnchor),
             content.trailingAnchor.constraint(equalTo:guide.trailingAnchor),
             content.widthAnchor.constraint(equalTo:frame.widthAnchor),
-            canvas.heightAnchor.constraint(greaterThanOrEqualToConstant:145),
+            canvas.heightAnchor.constraint(greaterThanOrEqualToConstant:144),
             canvas.heightAnchor.constraint(lessThanOrEqualToConstant:340)
         ])
         for direction in [UISwipeGestureRecognizer.Direction.left,.right] {
@@ -135,32 +175,52 @@ final class WhispIntroduction: UIViewController {
         page = index
         pages.currentPage = page
         back.isHidden = page == 0
-        skip.configuration?.title = replay ? "Закрити" : (page == 6 ? "Можливо, пізніше" : "Пропустити")
+        skip.configuration?.title = replay ? "Закрити" : (page == 6 ? "Пізніше" : "Пропустити")
         nextButton.configuration?.title = page < 6 ? "Далі" : (replay ? "Готово" : "Увімкнути Whisp")
-        scroll.setContentOffset(CGPoint(x:0,y:-scroll.contentInset.top),animated:false)
+
         for label in [heading,bodyText] {
-            UIView.transition(with:label,duration:reduced ? 0 : 0.26,options:[.transitionCrossDissolve,.beginFromCurrentState]) {
-                label.text = label === self.heading ? self.pagesText[index].0 : self.pagesText[index].1
+            if !reduced && view.window != nil {
+                let fade = CATransition()
+                fade.type = .fade
+                fade.duration = 0.22
+                label.layer.add(fade, forKey: "pageText")
             }
+            label.text = label === heading ? pagesText[index].0 : pagesText[index].1
         }
         for child in demo.arrangedSubviews { child.removeFromSuperview() }
         demo.isHidden = false
         if page == 3 {
+            demo.distribution = .equalSpacing
             for i in 0..<4 {
                 let p = WhispPalette.get(i)
                 let button = whispButton("") { [weak self] in
                     self?.task?.cancel()
                     self?.chooseColor(i)
                 }
+                button.accessibilityIdentifier = "Whisp.Intro.color.\(i)"
                 button.accessibilityLabel = p.name
+                button.configuration?.title = nil
+                button.configuration?.contentInsets = .zero
+                button.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 22, weight: .medium)
+                button.widthAnchor.constraint(equalToConstant: 48).isActive = true
+                button.heightAnchor.constraint(equalTo: button.widthAnchor).isActive = true
                 button.configuration?.image = UIImage(systemName:"circle.fill")?.withTintColor(p.body,renderingMode:.alwaysOriginal)
                 demo.addArrangedSubview(button)
             }
         } else if page == 1 || page == 2 || page == 4 {
-            let label = whispLabel(.headline)
-            label.text = page == 1 ? "Привіт!     ·     Вітаю!" : (page == 2 ? "Рівень 2 · 60 XP" : "2 із 2     ·     4 із 8")
+            demo.distribution = .fill
+            let label = whispLabel(.subheadline)
+            label.lineBreakMode = .byWordWrapping
+            label.setContentCompressionResistancePriority(.required, for: .vertical)
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.textColor = .white
+            if page == 1 { label.text = "Взаємна розмова · +20 XP" }
+            if page == 2 { label.text = "Прогрес збережено" }
+            if page == 4 { label.text = "4 з 8 учасників" }
             demo.addArrangedSubview(label)
         } else { demo.isHidden = true }
+        view.setNeedsLayout()
+        scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: false)
         pose = WhispPose()
         let first: [WhispMotion] = [.birth,.connected,.sleepy,.idle,.connected,.curious,.happy]
         play(first[index])

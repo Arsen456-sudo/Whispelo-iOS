@@ -5,12 +5,12 @@ import SignalServiceKit
 extension WhispMotion {
     var explanation: String {
         switch self {
-        case .birth: return "Під час створення сфера розгортається у Whisp."
+        case .birth: return "Зі сфери з’являється Вісп."
         case .idle: return "Між подіями він дихає й озирається."
-        case .curious: return "Коли ви заходите до меню, Whisp придивляється."
+        case .curious: return "Коли ви відкриваєте меню, Вісп нахиляється й придивляється."
         case .greeting: return "Після кількох годин поза чатом махає відростком."
-        case .messageReaction: return "Легкий імпульс після нового повідомлення."
-        case .connected: return "Взаємна розмова піднімає його в повітря."
+        case .messageReaction: return "Вісп повертається до бульбашки нового повідомлення."
+        case .connected: return "Дві точки зустрічаються, коли ви обмінюєтеся повідомленнями."
         case .happy: return "Іноді просто підстрибує від радості."
         case .touched: return "Реагує на дотик. Дотики не дають досвіду."
         case .relaxed: return "Після паузи в меню прикриває очі."
@@ -18,7 +18,7 @@ extension WhispMotion {
         case .sleeping: return "За три доби засинає. Досвід зберігається."
         case .deepSleep: return "Після тижня відпочинку тихо дихає."
         case .awakening: return "Нова взаємна розмова будить Whisp."
-        case .levelUp: return "Коли вистачає досвіду, сфера випускає хвилю."
+        case .levelUp: return "Коли досвіду достатньо, Вісп підстрибує вгору."
         case .evolution: return "На рівнях 5, 10, 25, 50 і 100 змінюється форма."
         case .colorTransition: return "Палітра змінює освітлення й матеріал тіла."
         case .celebration: return "Відзначає річницю чи повернення після перерви."
@@ -37,7 +37,7 @@ final class WhispStudio: WhispList {
     var save: ((WhispStyle) -> Void)?
     private let examples: [(WhispMotion, String)] = [
         (.birth, "Whisp живе у конкретній розмові. Це локальна версія без синхронізації з друзями чи іншими пристроями."),
-        (.connected, "По повідомленню від кожного з двох дає 20 XP на добу UTC. Обмін медіа додає 5, завершений дзвінок 10, ще один обмін 5."),
+        (.connected, "За взаємну розмову ви отримуєте 20 XP, за обмін медіа — 5 XP, за дзвінок — 10 XP і за повторний обмін — ще 5 XP. Кожна нагорода доступна раз на добу за UTC."),
         (.happy, "У групі з трьох достатньо двох учасників, з чотирьох чи п’яти — трьох, до десяти — чотирьох. У більших групах достатньо від п’яти до десяти."),
         (.evolution, "Рівні відкривають палітри й форми. У розділі зовнішності можна побачити умови для кожного кольору."),
         (.sleeping, "Без взаємної розмови Whisp засинає. Навіть після довгої паузи всі рівні й кольори залишаються."),
@@ -59,7 +59,9 @@ final class WhispStudio: WhispList {
         super.viewDidLoad()
         canvas.preview = true
         if editingStyle {
-            nameField.frame = CGRect(x: 0,y: 0,width: 158,height: 44)
+            nameField.font = .preferredFont(forTextStyle: .body)
+            nameField.adjustsFontForContentSizeCategory = true
+            nameField.clearButtonMode = .whileEditing
             nameField.text = draft.name
             nameField.placeholder = "Whisp"
             nameField.accessibilityLabel = "Ім’я"
@@ -73,7 +75,10 @@ final class WhispStudio: WhispList {
         play(.idle)
     }
     private func updateName() {
-        draft.name = String((nameField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
+        guard nameField.markedTextRange == nil else { return }
+        let text = nameField.text ?? ""
+        if text.count > 32 { nameField.text = String(text.prefix(32)) }
+        draft.name = (nameField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         navigationItem.rightBarButtonItem?.isEnabled = !draft.name.isEmpty && draft != value?.style
     }
     @objc private func commit() {
@@ -101,13 +106,15 @@ final class WhispStudio: WhispList {
         config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption2)
         config.imagePlacement = .trailing
         config.imagePadding = 6
-        config.buttonSize = .small
+        config.titleLineBreakMode = .byWordWrapping
+        config.contentInsets = .zero
         button.configuration = config
         button.tintColor = .white
         button.accessibilityLabel = title
         button.accessibilityValue = current
-        button.frame = CGRect(x:0,y:0,width:min(156,button.intrinsicContentSize.width+10),height:44)
-        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.contentHorizontalAlignment = .trailing
+        button.titleLabel?.numberOfLines = 0
+        button.titleLabel?.lineBreakMode = .byWordWrapping
         button.showsMenuAsPrimaryAction = true
         let first = auto == nil ? 0 : -1
         let items: [UIAction] = (first..<choices.count).map { i in
@@ -133,7 +140,7 @@ final class WhispStudio: WhispList {
             let rows = examples.map { entry in
                 Row(entry.0.title,entry.1,icon:"play.circle") { [weak self] in self?.play(entry.0) }
             }
-            sections = [(nil,[Row("Переглянути знайомство",icon:"sparkles") { [weak self] in
+            sections = [(nil,[Row("Переглянути знайомство",icon:"book",navigates:true) { [weak self] in
                 let intro = WhispIntroduction(page:0,replay:true)
                 intro.modalPresentationStyle = .fullScreen
                 self?.present(intro,animated:true)

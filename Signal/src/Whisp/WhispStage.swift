@@ -4,59 +4,38 @@ import simd
 import SignalServiceKit
 import UIKit
 
-// Local, Y-up transforms, in the order xyz, scale, xyzw, three signed shape keys.
-private struct WhispAsset: Decodable {
-    struct Surface: Decodable {
-        let p, n: Data
-        let outline: Data?
-        func geometry(_ indices: Data, uv: Data, ink: Bool = false) -> SCNGeometry {
-            if ink, let outline {
-                let source = SCNGeometrySource(data: outline, semantic: .vertex, vectorCount: outline.count / 12,
-                    usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
-                let triangles = SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: indices.count / 6, bytesPerIndex: 2)
-                return SCNGeometry(sources: [source], elements: [triangles])
-            }
-            let kinds: [SCNGeometrySource.Semantic] = uv.isEmpty ? [.vertex,.normal] : [.vertex,.normal,.texcoord]
-            let sources = kinds.enumerated().map { i, semantic in
-                SCNGeometrySource(data: [p, n, uv][i], semantic: semantic, vectorCount: p.count / 12,
-                                  usesFloatComponents: true, componentsPerVector: i == 2 ? 2 : 3,
-                                  bytesPerComponent: 4, dataOffset: 0, dataStride: i == 2 ? 8 : 12)
-            }
+private extension WhispAsset.Surface {
+    func geometry(_ indices: Data, uv: Data, ink: Bool = false) -> SCNGeometry {
+        if ink, let outline {
+            let source = SCNGeometrySource(data: outline, semantic: .vertex, vectorCount: outline.count / 12,
+                usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
             let triangles = SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: indices.count / 6, bytesPerIndex: 2)
-            return SCNGeometry(sources: sources, elements: [triangles])
+            return SCNGeometry(sources: [source], elements: [triangles])
         }
+        let kinds: [SCNGeometrySource.Semantic] = uv.isEmpty ? [.vertex,.normal] : [.vertex,.normal,.texcoord]
+        let sources = kinds.enumerated().map { i, semantic in
+            SCNGeometrySource(data: [p, n, uv][i], semantic: semantic, vectorCount: p.count / 12,
+                              usesFloatComponents: true, componentsPerVector: i == 2 ? 2 : 3,
+                              bytesPerComponent: 4, dataOffset: 0, dataStride: i == 2 ? 8 : 12)
+        }
+        let triangles = SCNGeometryElement(data: indices, primitiveType: .triangles, primitiveCount: indices.count / 6, bytesPerIndex: 2)
+        return SCNGeometry(sources: sources, elements: [triangles])
     }
-    struct Mesh: Decodable {
-        let base: Surface
-        let uv, indices: Data
-        let targets: [Surface]
-        let color: [CGFloat]
-    }
-    struct Node: Decodable {
-        let name: String
-        let parent, mesh: Int
-        let fx: Bool
-    }
-    struct Track: Decodable {
-        let node: Int
-        let data: Data
-    }
-    struct Clip: Decodable {
-        let count: Int
-        let loop: Bool
-        let tracks: [Track]
-        let parameters: [String: [Float]]
-    }
-    let nodes: [Node]
-    let meshes: [Mesh]
-    let motions: [String: Clip]
 }
 
 @MainActor
 final class WhispStage {
     private static let library: WhispAsset? = {
-        guard let data = NSDataAsset(name: "WhispMotionV2")?.data else { return nil }
-        return try? PropertyListDecoder().decode(WhispAsset.self, from: data)
+        guard let url = Bundle.main.url(forResource: "WhispMotionV2", withExtension: "plist") else {
+            Logger.error("WhispMotionV2 missing from app bundle")
+            return nil
+        }
+        do {
+            return try WhispAsset.read(url)
+        } catch {
+            Logger.error("Cannot load Whisp scene: \(error)")
+            return nil
+        }
     }()
     private let asset: WhispAsset
     let view = SCNView(frame: .zero)
@@ -99,9 +78,14 @@ final class WhispStage {
         view.scene = world
         let eye = SCNNode()
         eye.camera = camera
-        eye.position = SCNVector3(0, 0.05, 9)
-        camera.usesOrthographicProjection = true
-        camera.orthographicScale = compact ? 2.52 : 2.94
+        // A small off-axis perspective reveals the thickness without hiding the face.
+        eye.position = compact ? SCNVector3(0, 0, 10) : SCNVector3(1.05, 0.58, 10)
+        eye.look(at: SCNVector3(0, 0.05, 0))
+        camera.usesOrthographicProjection = compact
+        camera.orthographicScale = 2.52
+        camera.fieldOfView = 33
+        camera.zNear = 1
+        camera.zFar = 20
         camera.wantsHDR = false
         camera.bloomIntensity = 0
         world.rootNode.addChildNode(eye)
@@ -115,8 +99,9 @@ final class WhispStage {
             node.eulerAngles = SCNVector3(x,y,0)
             world.rootNode.addChildNode(node)
         }
-        light(.ambient, 370, 0, 0)
-        light(.directional, 665, -0.68, -0.6)
+        light(.ambient, 285, 0, 0)
+        light(.directional, 735, -0.64, -0.66)
+        if !compact { light(.directional, 390, -0.38, 2.13) }
         let ink = SCNMaterial()
         ink.lightingModel = .constant
         ink.diffuse.contents = UIColor.black
@@ -140,8 +125,9 @@ final class WhispStage {
                 let color = UIColor(red: c[0], green: c[1], blue: c[2], alpha: 1)
                 mat.diffuse.contents = color
                 mat.lightingModel = .blinn
-                mat.shininess = 0.36
-                mat.specular.contents = UIColor(white: 0.12, alpha: 1)
+                let glossy = def.name.hasPrefix("Whispelo") || def.name.hasPrefix("Energy")
+                mat.shininess = glossy ? 0.24 : 0.36
+                mat.specular.contents = UIColor(white: glossy ? 0.39 : 0.12, alpha: 1)
                 if def.fx {
                     mat.lightingModel = .constant
                     mat.isDoubleSided = true

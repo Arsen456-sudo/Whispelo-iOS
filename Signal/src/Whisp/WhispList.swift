@@ -85,7 +85,7 @@ func whispButton(_ title: String, primary: Bool = false, action: @escaping () ->
     config.buttonSize = primary ? .large : .medium
     config.baseForegroundColor = .white
     let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
-    button.tintColor = primary ? .systemBlue : .white
+    button.tintColor = primary ? UIColor(red: 0.035, green: 0.36, blue: 0.79, alpha: 1) : .white
     button.heightAnchor.constraint(greaterThanOrEqualToConstant: primary ? 52 : 44).isActive = true
     return button
 }
@@ -107,11 +107,13 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
         let icon: String?
         let control: UIView?
         let action: (() -> Void)?
-        init(_ title: String, _ detail: String? = nil, icon: String? = nil, control: UIView? = nil, action: (() -> Void)? = nil) {
+        let navigates: Bool
+        init(_ title: String, _ detail: String? = nil, icon: String? = nil, control: UIView? = nil, navigates: Bool = false, action: (() -> Void)? = nil) {
             self.title = title
             self.detail = detail
             self.icon = icon
             self.control = control
+            self.navigates = navigates
             self.action = action
         }
     }
@@ -139,8 +141,9 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
         hero.addArrangedSubview(canvas)
         hero.addArrangedSubview(status)
         hero.isLayoutMarginsRelativeArrangement = true
-        hero.directionalLayoutMargins = .init(top: 0, leading: 18, bottom: 8, trailing: 18)
-        heroHeight = canvas.heightAnchor.constraint(equalToConstant: 218)
+        hero.directionalLayoutMargins = .init(top: 0, leading: 20, bottom: 8, trailing: 20)
+        heroHeight = canvas.heightAnchor.constraint(equalToConstant: 216)
+        heroHeight.priority = UILayoutPriority(999)
         heroHeight.isActive = true
         canvas.onState = { [weak self] motion in self?.status.text = motion.title }
         table.backgroundColor = .clear
@@ -149,9 +152,13 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
         table.delegate = self
         table.translatesAutoresizingMaskIntoConstraints = false
         table.rowHeight = UITableView.automaticDimension
-        table.estimatedRowHeight = 58
+        table.estimatedRowHeight = 60
+        table.cellLayoutMarginsFollowReadableWidth = true
+        table.sectionHeaderTopPadding = 8
+        table.sectionHeaderHeight = UITableView.automaticDimension
+        table.sectionFooterHeight = 8
         table.contentInsetAdjustmentBehavior = pinned ? .never : .automatic
-        table.contentInset.bottom = 22
+        table.contentInset.bottom = 24
         view.addSubview(table)
         let safe = view.safeAreaLayoutGuide
         setContentScrollView(table, for: .top)
@@ -187,7 +194,19 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        heroHeight.constant = min(pinned ? 230 : 290, max(90, view.bounds.height * (pinned ? 0.25 : 0.32)))
+        let available = view.keyboardLayoutGuide.layoutFrame.minY - view.safeAreaInsets.top
+        let compact = pinned && (available < 360 || (traitCollection.preferredContentSizeCategory.isAccessibilityCategory && available < 530))
+        let height = pinned ? min(232, max(80, available * 0.29)) : min(288, max(120, view.bounds.height * 0.32))
+        if pinned {
+            let hidePreview = available < 240
+            if canvas.isHidden != hidePreview {
+                canvas.isHidden = hidePreview
+                canvas.active = !hidePreview
+            }
+            if status.isHidden != compact { status.isHidden = compact }
+        }
+        let desired: CGFloat = canvas.isHidden ? 0 : height.rounded()
+        if heroHeight.constant != desired { heroHeight.constant = desired }
         if !pinned, table.tableHeaderView != nil {
             let width = table.bounds.width
             let size = hero.systemLayoutSizeFitting(CGSize(width: width,height: 0),
@@ -212,27 +231,89 @@ class WhispList: UIViewController, UITableViewDataSource, UITableViewDelegate {
     func numberOfSections(in tableView: UITableView) -> Int { sections.count }
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].1.count }
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].0 }
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        sections[section].0 == nil ? 8 : UITableView.automaticDimension
+    }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = sections[indexPath.section].1[indexPath.row]
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        var background = UIBackgroundConfiguration.listGroupedCell()
+        background.backgroundColor = UIColor.white.withAlphaComponent(0.085)
+        cell.backgroundConfiguration = background
+        if let control = row.control {
+            configureControl(control, row: row, cell: cell)
+            return cell
+        }
         var config = cell.defaultContentConfiguration()
         config.text = row.title
         config.secondaryText = row.detail
         config.textProperties.numberOfLines = 0
         config.secondaryTextProperties.numberOfLines = 0
-        config.secondaryTextProperties.color = .secondaryLabel
+        config.secondaryTextProperties.color = UIColor(white: 0.8, alpha: 1)
+        config.textToSecondaryTextVerticalPadding = 4
+        if row.icon != nil { config.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24) }
+        config.imageProperties.preferredSymbolConfiguration = .init(pointSize: 19, weight: .regular)
         config.image = row.icon.flatMap { UIImage(systemName: $0) }
-        config.imageProperties.tintColor = .white
-        config.directionalLayoutMargins.top = 13
-        config.directionalLayoutMargins.bottom = 13
+        config.imageProperties.tintColor = UIColor(white: 0.88, alpha: 1)
+        config.directionalLayoutMargins.top = 12
+        config.directionalLayoutMargins.bottom = 12
         cell.contentConfiguration = config
-        var background = UIBackgroundConfiguration.listGroupedCell()
-        background.backgroundColor = UIColor.white.withAlphaComponent(0.085)
-        cell.backgroundConfiguration = background
-        cell.accessoryView = row.control
         if row.action == nil { cell.selectionStyle = .none }
-        else if row.control == nil { cell.accessoryType = .disclosureIndicator }
+        else {
+            cell.accessibilityTraits.insert(.button)
+            if row.navigates { cell.accessoryType = .disclosureIndicator }
+        }
         return cell
+    }
+
+    private func configureControl(_ control: UIView, row: Row, cell: UITableViewCell) {
+        cell.selectionStyle = .none
+        let title = whispLabel(.body)
+        title.setContentHuggingPriority(UILayoutPriority(248), for: .horizontal)
+        title.textAlignment = .natural
+        title.text = row.title
+        let copyStack = UIStackView(arrangedSubviews: [title])
+        copyStack.axis = .vertical
+        copyStack.spacing = 4
+        if let detail = row.detail {
+            let text = whispLabel(.subheadline)
+            text.text = detail
+            text.textColor = UIColor(white: 0.8, alpha: 1)
+            text.textAlignment = .natural
+            copyStack.addArrangedSubview(text)
+        }
+        let stack = UIStackView(arrangedSubviews: [copyStack,control])
+        let stacked = !(control is UISwitch) && (
+            traitCollection.preferredContentSizeCategory.isAccessibilityCategory ||
+            table.bounds.width < 370 || control is UISlider || control is UIProgressView
+        )
+        stack.axis = stacked ? .vertical : .horizontal
+        copyStack.setContentHuggingPriority(UILayoutPriority(248), for: .horizontal)
+        stack.alignment = stacked ? .fill : .center
+        stack.spacing = stacked ? 8 : 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(stack)
+        let margins = cell.contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -8),
+            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+        ])
+        if let field = control as? UITextField {
+            field.textAlignment = stacked ? .natural : .right
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            if !stacked { field.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.6).isActive = true }
+        }
+        if control is UIButton || control is UITextField || control is UISlider {
+            let hitHeight = control.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            hitHeight.identifier = "WhispControlHeight"
+            if !control.constraints.contains(where: { $0.identifier == hitHeight.identifier }) { hitHeight.isActive = true }
+            if !stacked {
+                control.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, multiplier: 0.62).isActive = true
+            }
+        }
     }
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)

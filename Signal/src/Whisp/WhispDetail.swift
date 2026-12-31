@@ -130,7 +130,7 @@ final class WhispDetail: WhispList {
     }
 
     private func row(_ item: WhispPanel) -> Row {
-        Row(item.rawValue, icon: item.icon) { [weak self] in self?.open(item) }
+        Row(item.rawValue, icon: item.icon, navigates: true) { [weak self] in self?.open(item) }
     }
     private func toggle(_ title: String, _ path: WritableKeyPath<WhispPreferences,Bool>) -> Row {
         let control = UISwitch()
@@ -183,12 +183,14 @@ final class WhispDetail: WhispList {
         }
         switch panel {
         case .settings:
-            let slider = UISlider(frame: CGRect(x: 0,y: 0,width: 116,height: 44))
+            let slider = UISlider()
             slider.value = Float(value.preferences.intensity)
             slider.isContinuous = false
+            slider.accessibilityValue = Int((slider.value * 100).rounded()).description + "%"
             slider.accessibilityLabel = "Інтенсивність"
             slider.addAction(UIAction { [weak self,weak slider] _ in
                 guard let slider else { return }
+                slider.accessibilityValue = Int((slider.value * 100).rounded()).description + "%"
                 self?.change { $0.preferences.intensity = Double(round(slider.value*10)/10) }
             }, for: .valueChanged)
             sections = [
@@ -203,7 +205,7 @@ final class WhispDetail: WhispList {
         case .achievements:
             sections = [(nil,WhispMilestone.allCases.map { kind in
                 let date = value.history.first { $0.kind == kind }?.date
-                return Row(kind.title, date?.formatted(date: .long,time: .omitted), icon: date == nil ? "lock" : "checkmark.seal")
+                return Row(kind.title, date?.formatted(date: .long,time: .omitted) ?? "Ще не отримано", icon: date == nil ? "lock" : "checkmark.seal")
             })]
         case .history:
             sections = [(nil,value.history.sorted { $0.date > $1.date }.map { Row($0.label,$0.date.formatted(date: .long,time: .omitted),icon: "clock") })]
@@ -212,7 +214,7 @@ final class WhispDetail: WhispList {
             let count = value.today.number == WhispRules.day(Date()) ? value.today.authors.intersection(members).count : 0
             let required = WhispRules.threshold(members.count)
             let progress = UIProgressView(progressViewStyle: .default)
-            progress.frame.size.width = 92
+            progress.accessibilityLabel = "До наступного рівня"
             progress.progressTintColor = WhispPalette.get(value.style.color).light
             progress.setProgress(Float(value.fraction), animated: !UIAccessibility.isReduceMotionEnabled)
             var rows = [Row("Рівень \(value.level) · \(value.total) XP", "До наступного рівня ще \(WhispRules.cost(value.level)-value.xp) XP", control: progress)]

@@ -11,6 +11,16 @@ import tempfile
 
 
 def prepare_for_resigning(app: Path) -> None:
+    # Exercise the actual app decoder on the packaged resource before signing.
+    whisp = app / "WhispMotionV2.plist"
+    decoder = Path(__file__).resolve().parents[1] / "Signal/src/Whisp/WhispAsset.swift"
+    check = decoder.read_text(encoding="utf-8") + """
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+let asset = try WhispAsset.read(url)
+print("Whisp preview verified", asset.motions.count, "clips")
+"""
+    subprocess.run(["xcrun", "swift", "-", str(whisp)], input=check, text=True, check=True)
+
     info_path = app / "Info.plist"
     with info_path.open("rb") as info_file:
         info = plistlib.load(info_file)
