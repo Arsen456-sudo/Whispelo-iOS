@@ -98,7 +98,7 @@ final class WhispDetail: WhispList {
     private func scheduleReset() {
         midnight?.invalidate()
         let reset = Date(timeIntervalSince1970: Double(WhispRules.day(Date()) + 1) * 86400)
-        let timer = Timer(fire: reset, interval: 0, target: self, selector: #selector(dayChanged(_:)), userInfo: nil, repeats: false)
+        let timer = Timer(fireAt: reset, interval: 0, target: self, selector: #selector(dayChanged(_:)), userInfo: nil, repeats: false)
         RunLoop.main.add(timer, forMode: .common)
         midnight = timer
     }
@@ -269,7 +269,7 @@ final class WhispDetail: WhispList {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
             let due = calendar.date(byAdding: .month, value: kind == .month ? 1 : 12, to: value.created) ?? value.created
-            return "Відзнака за час разом з’явиться автоматично \(due.formatted(date: .long, time: .short)). Щодня писати не потрібно."
+            return "Відзнака за час разом з’явиться автоматично \(due.formatted(date: .long, time: .shortened)). Щодня писати не потрібно."
         }
     }
 
@@ -288,7 +288,7 @@ final class WhispDetail: WhispList {
         }
         let called = today?.call == true
         return [
-            Row("Зараховано \(today?.points ?? 0) із 40 XP", "Кожна дія дає досвід раз на добу. Нові завдання о \(reset.formatted(date: .omitted, time: .short)) за місцевим часом (00:00 UTC).", icon: "clock"),
+            Row("Зараховано \(today?.points ?? 0) із 40 XP", "Кожна дія дає досвід раз на добу. Нові завдання о \(reset.formatted(date: .omitted, time: .shortened)) за місцевим часом (00:00 UTC).", icon: "clock"),
             task("Розмова", "Надішліть по одному повідомленню в цей чат.", today?.authors ?? [], today?.mutual == true, 20),
             task("Продовження", "Надішліть щонайменше по два повідомлення за сьогодні.", today?.second ?? [], today?.extra == true, 5),
             task("Обмін медіа", "Надішліть по фото або відео в цю розмову.", today?.media ?? [], today?.exchanged == true, 5),
