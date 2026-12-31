@@ -16,7 +16,21 @@ final class WinterSnow: UIView {
     private static let shared = WinterSnow(frame: .zero)
     private weak var host: UIWindow?
     private var timer: Timer?
-    private var banks: [CGRect: CAShapeLayer] = [:]
+    // CGRect only conforms to Hashable on iOS 18+. Snow rests on the top edge.
+    private struct Surface: Hashable {
+        let midX: CGFloat
+        let minY: CGFloat
+        let width: CGFloat
+
+        init(_ rect: CGRect) {
+            let edge = rect.integral
+            midX = edge.midX
+            minY = edge.minY
+            width = edge.width
+        }
+    }
+
+    private var banks: [Surface: CAShapeLayer] = [:]
     private let sky = CAEmitterLayer()
     private var keyboard = CGRect.null
     private var running = false
@@ -152,7 +166,7 @@ final class WinterSnow: UIView {
         while let next = controller.presentedViewController, !next.isBeingDismissed { controller = next }
         let covered = keyboard.isNull ? CGRect.null : host.convert(keyboard, from: scene.screen.coordinateSpace)
         let bottom = covered.intersects(host.bounds) ? covered.minY : bounds.maxY
-        var surfaces = Set<CGRect>()
+        var surfaces = Set<Surface>()
         func visit(_ view: UIView, inBar: Bool = false) {
             guard !view.isHidden, view.alpha > 0.05, view.window === host else { return }
             if view is UITableView || view is UICollectionView || view is UILabel || view is UIImageView { return }
@@ -168,9 +182,9 @@ final class WinterSnow: UIView {
                     if #available(iOS 26, *), edge.width > 240, traitCollection.horizontalSizeClass == .compact {
                         let searchLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
                         let split = edge.divided(atDistance: 54, from: searchLeft ? .minXEdge : .maxXEdge)
-                        surfaces.insert(split.slice.insetBy(dx: 9, dy: 0).integral)
-                        surfaces.insert(split.remainder.insetBy(dx: 18, dy: 0).integral)
-                    } else { surfaces.insert(edge.integral) }
+                        surfaces.insert(Surface(split.slice.insetBy(dx: 9, dy: 0)))
+                        surfaces.insert(Surface(split.remainder.insetBy(dx: 18, dy: 0)))
+                    } else { surfaces.insert(Surface(edge)) }
                 }
                 return
             }
@@ -178,7 +192,7 @@ final class WinterSnow: UIView {
                (28...160).contains(rect.height), rect.width >= 28,
                bar || rect.minY < safeAreaInsets.top + 90 || rect.maxY > bottom - 150 {
                 let edge = rect.insetBy(dx: min(18, rect.width * 0.21), dy: 0)
-                surfaces.insert(edge.integral)
+                surfaces.insert(Surface(edge))
                 return
             }
             if view is UITextView { return }
