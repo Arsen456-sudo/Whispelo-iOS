@@ -48,6 +48,7 @@ extension ChatListViewController: OWSNavigationChildController {
 extension ChatListViewController: UISearchResultsUpdating {
 
     func updateSearchResults(for searchController: UISearchController) {
+        viewIfLoaded?.setNeedsLayout()
         guard isSearching else { return }
 
         viewState.searchResultsController.searchText = searchText

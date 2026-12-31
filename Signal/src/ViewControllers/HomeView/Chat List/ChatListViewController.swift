@@ -95,11 +95,13 @@ class ChatListViewController: OWSViewController, HomeTabViewController {
         }
         view.addSubview(chatFolderPickerView)
         chatFolderPickerView.translatesAutoresizingMaskIntoConstraints = false
+        let folderBottom = chatFolderPickerView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
+        folderBottomConstraint = folderBottom
         NSLayoutConstraint.activate([
             chatFolderPickerView.leadingAnchor.constraint(equalTo: tableView.leadingAnchor),
             chatFolderPickerView.trailingAnchor.constraint(equalTo: tableView.trailingAnchor),
             // The picker sits within the top safe area
-            chatFolderPickerView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            folderBottom,
             // The height of the safe area gets updated in viewDidLayoutSubviews
         ])
         if #available(iOS 26, *) {
@@ -340,14 +342,58 @@ class ChatListViewController: OWSViewController, HomeTabViewController {
         updateFilterControl(animated: false)
     }
 
+    private weak var pinnedMegaphone: MegaphoneView?
+    private var folderBottomConstraint: NSLayoutConstraint?
+
+    func installMegaphone(_ banner: MegaphoneView) {
+        pinnedMegaphone = banner
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(banner)
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            banner.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            banner.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+            banner.bottomAnchor.constraint(equalTo: safe.topAnchor, constant: -6),
+        ])
+        if #available(iOS 26, *) {
+            let edge = UIScrollEdgeElementContainerInteraction()
+            edge.scrollView = tableView
+            edge.edge = .top
+            banner.addInteraction(edge)
+        }
+        view.setNeedsLayout()
+    }
+
+    func removeMegaphone(_ banner: MegaphoneView) {
+        guard pinnedMegaphone === banner else { return }
+        pinnedMegaphone = nil
+        view.setNeedsLayout()
+    }
+
+    private func layoutPinnedControls() {
+        let folders = viewState.chatFolderPickerView
+        let folderHeight = folders.isHidden ? 0 : folders.bounds.height
+        var bannerInset: CGFloat = 0
+        if let banner = pinnedMegaphone {
+            let searching = viewState.searchController.isActive
+            if banner.isHidden != searching { banner.isHidden = searching }
+            if !searching {
+                // The folder picker already includes padding below its segmented control.
+                bannerInset = ceil(banner.bounds.height) + 6 + (folders.isHidden ? 4 : 0)
+            }
+        }
+        if folderBottomConstraint?.constant != -bannerInset {
+            folderBottomConstraint?.constant = -bannerInset
+        }
+        let height = folderHeight + bannerInset
+        if additionalSafeAreaInsets.top != height {
+            additionalSafeAreaInsets.top = height
+        }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-
-        let chatFolderPickerView = viewState.chatFolderPickerView
-        let chatFolderPickerHeight = chatFolderPickerView.isHidden ? 0 : chatFolderPickerView.frame.height
-        if additionalSafeAreaInsets.top != chatFolderPickerHeight {
-            additionalSafeAreaInsets.top = chatFolderPickerHeight
-        }
+        layoutPinnedControls()
 
         let bottomInset = if let getStartedBanner, getStartedBanner.isViewLoaded, getStartedBanner.view.alpha > 0 {
             getStartedBanner.opaqueHeight

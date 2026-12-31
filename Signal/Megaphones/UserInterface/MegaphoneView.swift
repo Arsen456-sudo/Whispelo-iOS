@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 
-import Lottie
+import UIKit
 import SignalServiceKit
 import SignalUI
 
@@ -90,13 +90,11 @@ class Megaphone {
 // MARK: -
 
 class MegaphoneView: UIView {
-    private let image: UIImage?
-    private let imageContentMode: UIView.ContentMode
     private let titleText: String
     private let bodyText: String
     private let buttons: [Megaphone.Button]
-
-    private let stackView = UIStackView()
+    private weak var presenter: UIViewController?
+    private weak var details: UIAlertController?
 
     fileprivate init(
         image: UIImage?,
@@ -105,177 +103,122 @@ class MegaphoneView: UIView {
         bodyText: String,
         buttons: [Megaphone.Button],
     ) {
-        self.image = image
-        self.imageContentMode = imageContentMode
         self.titleText = titleText
         self.bodyText = bodyText
         self.buttons = buttons
-
         super.init(frame: .zero)
 
-        layer.cornerRadius = 12
-        clipsToBounds = true
+        let glass: UIVisualEffectView
+        if #available(iOS 26, *) {
+            glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            glass.cornerConfiguration = .uniformCorners(radius: .fixed(24))
+        } else {
+            glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            glass.layer.cornerRadius = 24
+            glass.layer.cornerCurve = .continuous
+        }
+        glass.clipsToBounds = true
+        addSubview(glass)
+        glass.autoPinEdgesToSuperviewEdges()
 
-        let blurEffectView = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
-        blurEffectView.overrideUserInterfaceStyle = .dark
-        addSubview(blurEffectView)
-        blurEffectView.autoPinEdgesToSuperviewEdges()
+        let content = glass.contentView
+        let icon = UIImageView(image: image ?? UIImage(systemName: "bell"))
+        icon.contentMode = imageContentMode == .scaleAspectFill ? .scaleAspectFill : .scaleAspectFit
+        icon.clipsToBounds = true
+        if icon.contentMode == .scaleAspectFill { icon.layer.cornerRadius = 17 }
+        icon.isAccessibilityElement = false
 
-        // We want this background to change color with dark / light interface, but not the rest of the UI.
-        let darkThemeBackgroundOverlay = UIView()
-        darkThemeBackgroundOverlay.backgroundColor = UIColor(light: .clear, dark: .white.withAlphaComponent(0.1))
-        addSubview(darkThemeBackgroundOverlay)
-        darkThemeBackgroundOverlay.autoPinEdgesToSuperviewEdges()
+        let title = UILabel()
+        title.text = titleText
+        title.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+        title.adjustsFontForContentSizeCategory = true
+        title.textColor = .label
+        title.textAlignment = .center
+        title.numberOfLines = 2
+        title.lineBreakMode = .byTruncatingTail
+        title.isAccessibilityElement = false
 
-        stackView.overrideUserInterfaceStyle = .dark
-        stackView.axis = .vertical
-        addSubview(stackView)
-        stackView.autoPinEdgesToSuperviewEdges()
+        let info = UIButton(type: .system)
+        info.setImage(UIImage(systemName: "exclamationmark.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .medium)), for: .normal)
+        info.tintColor = .label
+        info.accessibilityLabel = titleText
+        info.accessibilityIdentifier = "Megaphone.details"
+        info.addTarget(self, action: #selector(showDetails), for: .touchUpInside)
+
+        for item in [icon as UIView, title, info] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(item)
+        }
+        // Equal side slots keep the title on the center line, including in RTL.
+        let compactHeight = heightAnchor.constraint(equalToConstant: 48)
+        compactHeight.priority = .defaultLow
+        NSLayoutConstraint.activate([
+            compactHeight,
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 34),
+            icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 50),
+            title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -50),
+            title.centerYAnchor.constraint(equalTo: centerYAnchor),
+            title.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 7),
+            info.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+            info.centerYAnchor.constraint(equalTo: centerYAnchor),
+            info.widthAnchor.constraint(equalToConstant: 44),
+            info.heightAnchor.constraint(equalTo: info.widthAnchor),
+        ])
     }
 
-    required init(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    // MARK: -
+    required init?(coder: NSCoder) { nil }
 
     func present(fromViewController: UIViewController) {
-        AssertIsOnMainThread()
-
-        let labelStack = createLabelStack()
-
-        let topStackSubviews: [UIView]
-        if let image {
-            topStackSubviews = [createImageContainer(image: image), labelStack]
+        presenter = fromViewController
+        if let list = fromViewController as? ChatListViewController {
+            list.installMegaphone(self)
         } else {
-            topStackSubviews = [labelStack]
-        }
-
-        let topStackView = UIStackView(arrangedSubviews: topStackSubviews)
-        topStackView.axis = .horizontal
-        topStackView.spacing = 8
-        topStackView.isLayoutMarginsRelativeArrangement = true
-        topStackView.layoutMargins = UIEdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
-
-        stackView.addArrangedSubview(topStackView)
-        stackView.addArrangedSubview(createButtonsStack())
-
-        fromViewController.view.addSubview(self)
-        autoPinEdge(toSuperviewSafeArea: .leading, withInset: 8)
-        autoPinEdge(toSuperviewSafeArea: .trailing, withInset: 8)
-        autoPinEdge(toSuperviewSafeArea: .bottom, withInset: 8)
-
-        alpha = 0
-        UIView.animate(withDuration: 0.2) {
-            self.alpha = 1
+            fromViewController.view.addSubview(self)
+            autoPinEdge(toSuperviewSafeArea: .leading, withInset: 16)
+            autoPinEdge(toSuperviewSafeArea: .trailing, withInset: 16)
+            autoPinEdge(toSuperviewSafeArea: .top, withInset: 4)
         }
     }
 
     func dismiss() {
-        removeFromSuperview()
-    }
-
-    // MARK: -
-
-    private func createLabelStack() -> UIStackView {
-        let titleLabel = UILabel()
-        titleLabel.numberOfLines = 0
-        titleLabel.lineBreakMode = .byWordWrapping
-        titleLabel.font = .semiboldFont(ofSize: 17)
-        titleLabel.textColor = .Signal.label
-        titleLabel.text = titleText
-
-        let bodyLabel = UILabel()
-        bodyLabel.numberOfLines = 0
-        bodyLabel.lineBreakMode = .byWordWrapping
-        bodyLabel.font = .systemFont(ofSize: 15)
-        bodyLabel.textColor = .Signal.secondaryLabel
-        bodyLabel.text = bodyText
-
-        let topSpacer = UIView()
-        let bottomSpacer = UIView()
-
-        let labelStack = UIStackView(arrangedSubviews: [topSpacer, titleLabel, bodyLabel, bottomSpacer])
-        labelStack.axis = .vertical
-
-        topSpacer.autoMatch(.height, to: .height, of: bottomSpacer)
-
-        return labelStack
-    }
-
-    private func createImageContainer(image: UIImage) -> UIView {
-        let container = UIView()
-        let imageView = UIImageView()
-        imageView.image = image
-        imageView.contentMode = self.imageContentMode
-        container.addSubview(imageView)
-        imageView.autoPinWidthToSuperview()
-        imageView.autoPinToSquareAspectRatio()
-        imageView.autoVCenterInSuperview()
-
-        container.autoSetDimension(.width, toSize: 64)
-        container.autoSetDimension(.height, toSize: 64, relation: .greaterThanOrEqual)
-
-        return container
-    }
-
-    private func createButtonView(
-        _ button: Megaphone.Button,
-        font: UIFont = .regularFont(ofSize: 15),
-    ) -> UIButton {
-        var buttonConfig = UIButton.Configuration.plain()
-        buttonConfig.contentInsets = .zero
-        buttonConfig.cornerStyle = .fixed
-        buttonConfig.background.cornerRadius = 0
-        buttonConfig.title = button.title
-        buttonConfig.attributedTitle?.font = font
-        buttonConfig.baseForegroundColor = .Signal.label
-
-        let uiButton = UIButton(
-            configuration: buttonConfig,
-            primaryAction: UIAction { _ in button.action() },
-        )
-        uiButton.autoSetDimension(.height, toSize: 44)
-
-        return uiButton
-    }
-
-    private func createButtonsStack() -> UIStackView {
-        let buttonsStack = UIStackView()
-        buttonsStack.addBackgroundView(withBackgroundColor: .ows_blackAlpha20)
-
-        switch buttons.count {
-        case 1:
-            buttonsStack.addArrangedSubview(createButtonView(
-                buttons[0],
-                font: .regularFont(ofSize: 15),
-            ))
-        case 2:
-            var previousButton: UIView?
-            for button in buttons {
-                let buttonView = createButtonView(
-                    button,
-                    font: previousButton == nil ? .semiboldFont(ofSize: 15) : .regularFont(ofSize: 15),
-                )
-                buttonsStack.insertArrangedSubview(buttonView, at: 0)
-
-                previousButton?.autoMatch(.width, to: .width, of: buttonView)
-                previousButton = buttonView
-            }
-
-            let dividerContainer = UIView()
-            let divider = UIView()
-            divider.backgroundColor = .ows_whiteAlpha20
-            dividerContainer.addSubview(divider)
-            buttonsStack.insertArrangedSubview(dividerContainer, at: 1)
-            buttonsStack.axis = .horizontal
-            divider.autoSetDimension(.width, toSize: 1)
-            divider.autoPinWidthToSuperview()
-            divider.autoPinHeightToSuperview(withMargin: 8)
-        default:
-            Logger.warn("Skipping invalid megaphone button layout.")
+        if let details, !details.isBeingDismissed {
+            details.dismiss(animated: false)
         }
+        (presenter as? ChatListViewController)?.removeMegaphone(self)
+        removeFromSuperview()
+        presenter = nil
+    }
 
-        return buttonsStack
+    @objc private func showDetails() {
+        guard let presenter, window != nil, presenter.presentedViewController == nil else { return }
+        let alert = makeDetailsAlert()
+        details = alert
+        presenter.present(alert, animated: true)
+    }
+
+    func makeDetailsAlert() -> UIAlertController {
+        let alert = UIAlertController(title: titleText, message: bodyText, preferredStyle: .alert)
+        // Secondary actions can open a device or a help page, not just snooze.
+        for index in buttons.indices.reversed() {
+            let button = buttons[index]
+            let action = UIAlertAction(title: button.title, style: .default) { [weak alert] _ in
+                // Some actions present another controller. Wait for UIKit to finish dismissal.
+                if let coordinator = alert?.transitionCoordinator, alert?.isBeingDismissed == true,
+                   coordinator.animate(alongsideTransition: nil, completion: { _ in button.action() }) {
+                    return
+                }
+                button.action()
+            }
+            alert.addAction(action)
+            if index == 0 { alert.preferredAction = action }
+        }
+        if buttons.count == 1 {
+            alert.addAction(UIAlertAction(title: CommonStrings.dismissButton, style: .cancel))
+        }
+        return alert
     }
 }
