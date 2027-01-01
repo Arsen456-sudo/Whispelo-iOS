@@ -996,7 +996,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         if let phoneNumber, !phoneNumber.isEmpty {
             let number = PhoneNumber.bestEffortFormatPartialUserSpecifiedTextToLookLikeAPhoneNumber(phoneNumber)
             info.add(OWSTableItem(customCellBlock: {
-                OWSTableItem.buildCell(icon: .phone, itemName: number, accessoryType: .none)
+                OWSTableItem.buildCell(icon: .contactInfoPhone, itemName: number, accessoryType: .none)
             }, actionBlock: nil))
         }
         if let localUsernameState { appendUsernameRows(localUsernameState, to: info) }
