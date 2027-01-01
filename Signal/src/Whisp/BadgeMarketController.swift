@@ -14,7 +14,7 @@ final class BadgeMarketController: UITableViewController {
     private func visibleCatalog() -> [HolidayBadge.Collection: [HolidayBadge]] {
         let visible = HolidayBadge.allCases.filter { badge in
             let state = availability[badge.rawValue]
-            return (state == "live" || state == "paused") && (selection == nil || selection == badge.rarity)
+            return badge.isVisibleOnMarket(state) && (selection == nil || selection == badge.rarity)
         }
         return Dictionary(grouping: visible, by: \.collection)
     }
@@ -22,30 +22,31 @@ final class BadgeMarketController: UITableViewController {
 
     private var syncTask: Task<Void, Never>?
     private var status: String?
+    private var displayedStatus: String?
+    private var displayedBalance: Int?
+    private var displayedSelection: HolidayBadge?
+    private var paired = false
 
     private func applyFilter(_ index: Int) {
-        let choices: [HolidayBadge.Rarity?] = [nil, .rare, .exceptional, .epic]
+        let choices: [HolidayBadge.Rarity?] = [nil, .rare, .epic, .legendary, .limited]
         guard choices.indices.contains(index) else { return }
         selection = choices[index]
-        let next = visibleCatalog()
-        var removed: [IndexPath] = []
-        var added: [IndexPath] = []
-        for (index, category) in collections.enumerated() {
-            let old = catalog[category] ?? []
-            let new = next[category] ?? []
-            for (row, badge) in old.enumerated() where !new.contains(badge) {
-                removed.append(IndexPath(row: row, section: index + 1))
-            }
-            for (row, badge) in new.enumerated() where !old.contains(badge) {
-                added.append(IndexPath(row: row, section: index + 1))
+        catalog = visibleCatalog()
+        if UIAccessibility.isReduceMotionEnabled {
+            tableView.reloadData()
+        } else {
+            UIView.transition(with: tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                self.tableView.reloadData()
             }
         }
-        let animation: UITableView.RowAnimation = UIAccessibility.isReduceMotionEnabled ? .none : .fade
-        tableView.performBatchUpdates { [self] in
-            catalog = next
-            tableView.deleteRows(at: removed, with: animation)
-            tableView.insertRows(at: added, with: animation)
-        }
+    }
+
+    private var polling: Task<Void, Never>?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        polling?.cancel()
+        polling = nil
     }
 
     private func pair() {
@@ -81,12 +82,17 @@ final class BadgeMarketController: UITableViewController {
         super.viewDidLoad()
         title = Self.marketTitle
         navigationItem.largeTitleDisplayMode = .never
-        tableView.estimatedRowHeight = 88
+        tableView.separatorStyle = .none
+        tableView.estimatedRowHeight = 203
+        if #available(iOS 26, *) {
+            tableView.topEdgeEffect.style = .soft
+            tableView.topEdgeEffect.isHidden = false
+        }
         tableView.rowHeight = UITableView.automaticDimension
         NotificationCenter.default.addObserver(self, selector: #selector(sync), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: PellsStore.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: HolidayBadge.changed, object: nil)
-        let bar = ChatListFolderPickerView(filterTitles: ["Усі", "Рідкісні", "Надрідкісні", "Епічні"]) { [weak self] index in
+        let bar = ChatListFolderPickerView(filterTitles: ["Усі", "Рідкісні", "Епічні", "Легендарні", "Лімітовані"]) { [weak self] index in
             self?.applyFilter(index)
         }
         bar.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 48)
@@ -105,14 +111,34 @@ final class BadgeMarketController: UITableViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        polling?.cancel()
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { return }
+                guard let self else { return }
+                if UIApplication.shared.applicationState == .active, self.presentedViewController == nil,
+                   !self.tableView.isDragging, !self.tableView.isDecelerating { self.sync() }
+            }
+        }
         if availability.isEmpty && status == nil { status = "Завантаження каталогу…"; refresh() }
     }
 
     @objc private func refresh() {
-        owned = DependenciesBridge.shared.db.read { tx in
+        let nextOwned = DependenciesBridge.shared.db.read { tx in
             Set(HolidayBadge.allCases.filter { $0.received(in: tx) != nil })
         }
-        availability = WhispCloud.marketStates
+        let states = WhispCloud.marketStates
+        let balance = PellsStore.balance
+        let selected = WhispCloud.selected
+        let hasAccount = WhispCloud.current?.storeToken != nil
+        guard nextOwned != owned || states != availability || displayedStatus != status ||
+                displayedBalance != balance || displayedSelection != selected || paired != hasAccount else { return }
+        owned = nextOwned
+        availability = states
+        displayedStatus = status
+        displayedBalance = balance
+        displayedSelection = selected
+        paired = hasAccount
         catalog = visibleCatalog()
         tableView.reloadData()
     }
@@ -120,7 +146,7 @@ final class BadgeMarketController: UITableViewController {
     override func numberOfSections(in tableView: UITableView) -> Int { collections.count + 1 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? 1 : catalog[collections[section - 1], default: []].count
+        section == 0 ? 1 : (catalog[collections[section - 1], default: []].count + 1) / 2
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -132,63 +158,82 @@ final class BadgeMarketController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        if indexPath.section == 0 {
-            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-            var content = cell.defaultContentConfiguration()
-            content.text = "\(PellsStore.balance) Pells"
-            content.textProperties.font = .preferredFont(forTextStyle: .title2).bold()
-            content.secondaryText = WhispCloud.current == nil ? "Оновити баланс" : "Поповнити баланс"
-            content.secondaryTextProperties.color = .systemBlue
-            content.image = UIImage(named: "Pells")
-            content.imageProperties.maximumSize = CGSize(width: 58, height: 58)
-            cell.contentConfiguration = content
-            cell.accessoryType = .disclosureIndicator
-            return cell
-        }
-        let badge = catalog[collections[indexPath.section - 1], default: []][indexPath.row]
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        let art = WinterBadgeArt(badge)
-        art.autoSetDimensions(to: CGSize(width: 60, height: 60))
-        let name = whispLabel(.headline)
-        name.textAlignment = .natural
-        name.text = badge.title
-        let rarity = whispLabel(.caption1)
-        rarity.textAlignment = .natural
-        rarity.textColor = badge.rarity.tint
-        rarity.text = badge.rarity.title
-        let info = UIStackView(arrangedSubviews: [name, rarity])
-        info.axis = .vertical
-        info.spacing = 4
-        let price = whispLabel(.subheadline)
-        price.text = WhispCloud.selected == badge ? "Активний" : owned.contains(badge) ? "Отримано" : "\(badge.rarity.rawValue) Pells"
-        price.textColor = owned.contains(badge) ? .secondaryLabel : .systemBlue
-        if availability[badge.rawValue] == "paused", !owned.contains(badge) {
-            price.text = "Не продається"
-            price.textColor = .secondaryLabel
-        }
-        price.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = UIStackView(arrangedSubviews: [art, info, price])
-        row.alignment = .center
-        row.spacing = 12
-        if traitCollection.preferredContentSizeCategory.isAccessibilityCategory {
-            row.axis = .vertical
-            row.alignment = .leading
-        }
+        let cell = UITableViewCell()
+        cell.selectionStyle = .none
+        cell.backgroundColor = .clear
+        cell.backgroundConfiguration = .clear()
+        let row = UIStackView()
         cell.contentView.addSubview(row)
-        row.autoPinEdgesToSuperviewMargins()
-        cell.accessoryType = .disclosureIndicator
-        cell.accessibilityLabel = [badge.title, badge.rarity.title, price.text ?? ""].joined(separator: ", ")
+        if indexPath.section == 0 {
+            row.axis = .vertical
+            row.alignment = .center
+            row.spacing = 10
+            let icon = UIImageView(image: UIImage(named: "Pells"))
+            icon.contentMode = .scaleAspectFit
+            icon.autoSetDimensions(to: CGSize(square: 86))
+            let balance = whispLabel(.title1)
+            balance.font = .preferredFont(forTextStyle: .title1).bold()
+            balance.text = "\(PellsStore.balance) Pells"
+            var config: UIButton.Configuration
+            if #available(iOS 26, *) { config = .glass() } else { config = .gray() }
+            config.title = WhispCloud.current?.storeToken == nil ? "Оновити баланс" : "Поповнити баланс"
+            config.cornerStyle = .capsule
+            let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
+                if WhispCloud.current?.storeToken == nil { self?.pair() } else { self?.showPacks() }
+            })
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            row.addArrangedSubview(icon)
+            row.addArrangedSubview(balance)
+            row.addArrangedSubview(button)
+            row.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(top: 26, left: 8, bottom: 22, right: 8))
+        } else {
+            row.distribution = .fillEqually
+            row.spacing = 12
+            row.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(top: 6, left: 4, bottom: 6, right: 4))
+            let items = catalog[collections[indexPath.section - 1], default: []]
+            for i in 0..<2 {
+                let index = indexPath.row * 2 + i
+                guard items.indices.contains(index) else { row.addArrangedSubview(UIView()); continue }
+                let badge = items[index]
+                let card = BadgeGlassCard()
+                card.addAction(UIAction { [weak self] _ in self?.open(badge) }, for: .touchUpInside)
+                row.addArrangedSubview(card)
+                if i == 0 {
+                    let square = row.heightAnchor.constraint(equalTo: card.widthAnchor)
+                    square.priority = .defaultHigh
+                    square.isActive = true
+                }
+                let art = WinterBadgeArt(badge)
+                let name = whispLabel(.subheadline)
+                name.font = .preferredFont(forTextStyle: .subheadline).bold()
+                name.text = badge.title
+                let tier = BadgeTierLabel()
+                tier.configure(badge.rarity)
+                let price = whispLabel(.caption1)
+                price.text = displayedSelection == badge ? "Активний" : owned.contains(badge) ? "Отримано" :
+                    availability[badge.rawValue] == "live" ? "\(badge.rarity.rawValue) Pells" : "Лише перегляд"
+                price.textColor = .secondaryLabel
+                for label in [name, tier, price] {
+                    label.numberOfLines = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 1
+                    label.adjustsFontSizeToFitWidth = true
+                    label.minimumScaleFactor = 0.68
+                    label.setContentCompressionResistancePriority(.required, for: .vertical)
+                }
+                let stack = UIStackView(arrangedSubviews: [art, name, tier, price])
+                stack.axis = .vertical
+                stack.spacing = 2
+                stack.isUserInteractionEnabled = false
+                card.addSubview(stack)
+                stack.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(top: 4, left: 6, bottom: 10, right: 6))
+                art.heightAnchor.constraint(greaterThanOrEqualToConstant: 54).isActive = true
+                card.accessibilityLabel = [badge.title, badge.rarity.title, price.text ?? ""].joined(separator: ", ")
+            }
+        }
         return cell
     }
 
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
+    private func open(_ badge: HolidayBadge) {
         let account = WhispCloud.current?.storeToken
-        guard indexPath.section > 0 else {
-            if account == nil { pair() } else { showPacks() }
-            return
-        }
-        let badge = catalog[collections[indexPath.section - 1], default: []][indexPath.row]
         let isOwned = owned.contains(badge)
         if !isOwned, availability[badge.rawValue] != "live" {
             badge.inspect(from: self, owned: false)
@@ -204,12 +249,16 @@ final class BadgeMarketController: UITableViewController {
                 return
             }
             guard purchase else { self.showPacks(); return }
+            if !isOwned {
+                let reveal = BadgeRevealController(badge)
+                reveal.pendingPurchase = account
+                self.present(reveal, animated: false)
+                return
+            }
             Task {
                 do {
-                    let action = isOwned ? (active ? "clear" : "equip") : "buy"
-                    try await WhispCloud.perform(action, item: badge.rawValue, account: account)
+                    try await WhispCloud.perform(active ? "clear" : "equip", item: badge.rawValue, account: account)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    if !isOwned, self.viewIfLoaded?.window != nil { self.present(BadgeRevealController(badge), animated: true) }
                 } catch {
                     self.sync()
                     OWSActionSheets.showErrorAlert(message: error.localizedDescription)
@@ -247,7 +296,8 @@ private final class BadgeOffer: UIViewController {
         view.backgroundColor = .systemBackground
         let titleLabel = whispLabel(.title2)
         titleLabel.text = badge.title
-        let detail = whispLabel(.subheadline)
+        let detail = BadgeTierLabel()
+        detail.configure(badge.rarity)
         detail.textColor = badge.rarity.tint
         let cost = badge.rarity.rawValue
         let balance = PellsStore.balance
@@ -258,7 +308,7 @@ private final class BadgeOffer: UIViewController {
         let button = whispButton(action, primary: true) { [weak self] in
             guard let self else { return }
             let confirm = self.confirm
-            self.dismiss(animated: true) { confirm(self.selection != nil || balance >= cost) }
+            self.dismiss(animated: false) { confirm(self.selection != nil || balance >= cost) }
         }
         let cancel = UIButton(type: .system)
         cancel.setTitle(CommonStrings.cancelButton, for: .normal)

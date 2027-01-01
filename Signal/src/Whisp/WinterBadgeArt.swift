@@ -82,6 +82,27 @@ final class WinterBadgeArt: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        if badge == .dragon {
+            let sprite = CALayer()
+            sprite.frame = scene.bounds
+            scene.addSublayer(sprite)
+            guard !UIAccessibility.isReduceMotionEnabled, let sheet = UIImage(named: "DragonFlight")?.cgImage else {
+                sprite.contents = badge.image?.cgImage
+                return
+            }
+            sprite.contents = sheet
+            let frames = (0..<180).map { i in
+                NSValue(cgRect: CGRect(x: CGFloat(i % 15) / 15, y: CGFloat(i / 15) / 12, width: 1.0 / 15, height: 1.0 / 12))
+            }
+            sprite.contentsRect = frames[97].cgRectValue
+            let flight = CAKeyframeAnimation(keyPath: "contentsRect")
+            flight.values = frames
+            flight.calculationMode = .discrete
+            flight.duration = 6
+            flight.repeatCount = .infinity
+            sprite.add(flight, forKey: "flight")
+            return
+        }
         let name = badge.motionName
         guard !UIAccessibility.isReduceMotionEnabled,
               let parts = Self.motion[name], !parts.isEmpty,
@@ -114,7 +135,7 @@ final class WinterBadgeArt: UIView {
             }
         }
 
-        if badge.rarity == .exceptional {
+        if badge.rarity == .epic {
             // A pair of cool glints for the intermediate tier, distinct from the golden orbit.
             for i in 0..<2 {
                 let gem = CAShapeLayer()
@@ -133,7 +154,7 @@ final class WinterBadgeArt: UIView {
                 animate(gem, "transform.scale", [0, 1.1, 0, 0, 0], 3.4, phase: phase)
             }
         }
-        if badge.rarity == .epic {
+        if badge.rarity == .legendary {
             let orbit = CALayer()
             orbit.frame = scene.bounds
             scene.addSublayer(orbit)

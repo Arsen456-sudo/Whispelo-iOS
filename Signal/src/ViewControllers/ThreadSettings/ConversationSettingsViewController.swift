@@ -237,6 +237,11 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
         if usesContactPhotoCover { contactPhotoCover.layout(in: self) }
     }
 
+    @objc func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        guard usesContactPhotoCover, scrollView === tableView else { return }
+        contactPhotoCover.snap(scrollView, velocity: velocity.y, target: targetContentOffset)
+    }
+
     override func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if usesContactPhotoCover {
             contactPhotoCover.updateScroll(in: self)

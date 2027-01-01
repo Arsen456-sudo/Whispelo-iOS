@@ -38,6 +38,27 @@ class ChatListViewController: OWSViewController, HomeTabViewController {
         view = containerView
     }
 
+    @objc private func updateInboxBadge() {
+        guard case .inbox = viewState.chatListMode else { return }
+        guard let badge = WhispCloud.selected else {
+            navigationItem.titleView = nil
+            return
+        }
+        let label = UILabel()
+        label.text = title
+        label.font = .preferredFont(forTextStyle: .headline)
+        label.adjustsFontForContentSizeCategory = true
+        label.accessibilityTraits = .header
+        let art = WinterBadgeArt(badge)
+        art.autoSetDimensions(to: CGSize(square: 28))
+        art.isAccessibilityElement = true
+        art.accessibilityLabel = badge.title
+        let row = UIStackView(arrangedSubviews: [label, art])
+        row.alignment = .center
+        row.spacing = 4
+        navigationItem.titleView = row
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         defer { configureHomeBottomEdge() }
@@ -47,6 +68,7 @@ class ChatListViewController: OWSViewController, HomeTabViewController {
 
         switch viewState.chatListMode {
         case .inbox:
+            NotificationCenter.default.addObserver(self, selector: #selector(updateInboxBadge), name: HolidayBadge.changed, object: nil)
             title = NSLocalizedString("CHAT_LIST_TITLE_INBOX", comment: "Title for the chat list's default mode.")
         case .archive:
             title = NSLocalizedString("HOME_VIEW_TITLE_ARCHIVE", comment: "Title for the conversation list's 'archive' mode.")
@@ -149,6 +171,7 @@ class ChatListViewController: OWSViewController, HomeTabViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        updateInboxBadge()
 
         isViewVisible = true
 

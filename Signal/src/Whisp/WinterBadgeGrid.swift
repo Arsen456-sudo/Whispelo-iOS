@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import SignalUI
 import UIKit
 
 final class WinterBadgeGrid: UIView {
@@ -19,7 +20,7 @@ final class WinterBadgeGrid: UIView {
             fill,
         ])
 
-        let columns = 3
+        let columns = min(3, max(1, badges.count))
         for start in stride(from: 0, to: badges.count, by: columns) {
             let row = UIStackView()
             row.spacing = rows.spacing
@@ -43,18 +44,8 @@ final class WinterBadgeGrid: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    private static func card(_ badge: HolidayBadge) -> UIButton {
-        var config: UIButton.Configuration
-        if #available(iOS 26, *) {
-            config = .glass()
-        } else {
-            config = .plain()
-            config.background.visualEffect = UIBlurEffect(style: .systemThinMaterial)
-        }
-        config.cornerStyle = .fixed
-        config.background.cornerRadius = 20
-        config.contentInsets = .zero
-        let button = UIButton(configuration: config)
+    private static func card(_ badge: HolidayBadge) -> BadgeGlassCard {
+        let button = BadgeGlassCard()
         button.accessibilityLabel = badge.title
         let art = WinterBadgeArt(badge)
         let label = UILabel()
@@ -80,5 +71,88 @@ final class WinterBadgeGrid: UIView {
             label.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -8),
         ])
         return button
+    }
+}
+
+final class BadgeGlassCard: UIControl {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        let material: UIVisualEffect
+        if #available(iOS 26, *) {
+            let glass = UIGlassEffect(style: .regular)
+            glass.isInteractive = false
+            material = glass
+        } else {
+            material = UIBlurEffect(style: .systemThinMaterial)
+        }
+        let pane = UIVisualEffectView(effect: material)
+        pane.isUserInteractionEnabled = false
+        pane.layer.cornerCurve = .continuous
+        pane.layer.cornerRadius = 22
+        pane.clipsToBounds = true
+        addSubview(pane)
+        pane.autoPinEdgesToSuperviewEdges()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.82 : 1 }
+    }
+}
+
+extension HolidayBadge {
+    func isVisibleOnMarket(_ state: String?) -> Bool {
+        state == "live" || (rarity == .limited && state == "paused")
+    }
+}
+
+final class BadgeTierLabel: UILabel {
+    private let shine = CAGradientLayer()
+    private let stencil = UILabel()
+
+    func configure(_ tier: HolidayBadge.Rarity) {
+        text = tier.title
+        font = .preferredFont(forTextStyle: .caption1).bold()
+        adjustsFontForContentSizeCategory = true
+        textColor = tier.tint
+        textAlignment = .center
+        shine.colors = [UIColor.clear.cgColor, UIColor.white.withAlphaComponent(0.52).cgColor, UIColor.clear.cgColor]
+        shine.startPoint = CGPoint(x: 0, y: 0.45)
+        shine.endPoint = CGPoint(x: 1, y: 0.55)
+        shine.locations = [-0.4, -0.2, 0]
+        layer.addSublayer(shine)
+        shine.mask = stencil.layer
+        NotificationCenter.default.addObserver(self, selector: #selector(updateMotion), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        shine.frame = bounds
+        stencil.frame = bounds
+        stencil.text = text
+        stencil.font = font
+        stencil.textAlignment = textAlignment
+        stencil.numberOfLines = numberOfLines
+        stencil.adjustsFontSizeToFitWidth = adjustsFontSizeToFitWidth
+        stencil.minimumScaleFactor = minimumScaleFactor
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateMotion()
+    }
+
+    @objc private func updateMotion() {
+        shine.removeAllAnimations()
+        guard window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        let sweep = CAKeyframeAnimation(keyPath: "locations")
+        sweep.values = [[-0.4, -0.2, 0], [1, 1.2, 1.4], [1, 1.2, 1.4]]
+        sweep.keyTimes = [0, 0.36, 1]
+        sweep.duration = 4.6
+        sweep.repeatCount = .infinity
+        shine.add(sweep, forKey: "highlight")
     }
 }

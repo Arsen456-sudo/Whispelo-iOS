@@ -393,21 +393,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                 )
             }
 
-            switch localUsernameState {
-            case .unset:
-                usernameSection.add(usernameUnsetTableItem())
-            case let .available(username, usernameLink):
-                usernameSection.add(usernameAvailableTableItem(username: username))
-                usernameSection.add(usernameLinkAvailableTableItem(
-                    username: username,
-                    usernameLink: usernameLink,
-                ))
-            case let .linkCorrupted(username):
-                usernameSection.add(usernameAvailableTableItem(username: username))
-                usernameSection.add(usernameLinkCorruptedTableItem())
-            case .usernameAndLinkCorrupted:
-                usernameSection.add(usernameCorruptedTableItem())
-            }
+            appendUsernameRows(localUsernameState, to: usernameSection)
             contents.add(usernameSection)
         }
 
@@ -981,31 +967,72 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         return stack
     }
 
+    private func appendUsernameRows(_ localUsernameState: Usernames.LocalUsernameState, to usernameSection: OWSTableSection) {
+        switch localUsernameState {
+        case .unset:
+            usernameSection.add(usernameUnsetTableItem())
+        case let .available(username, usernameLink):
+            usernameSection.add(usernameAvailableTableItem(username: username))
+            usernameSection.add(usernameLinkAvailableTableItem(
+                username: username,
+                usernameLink: usernameLink,
+            ))
+        case let .linkCorrupted(username):
+            usernameSection.add(usernameAvailableTableItem(username: username))
+            usernameSection.add(usernameLinkCorruptedTableItem())
+        case .usernameAndLinkCorrupted:
+            usernameSection.add(usernameCorruptedTableItem())
+        }
+    }
+
+    @objc func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        guard usesPhotoCover, scrollView === tableView else { return }
+        profileCover.snap(scrollView, velocity: velocity.y, target: targetContentOffset)
+    }
+
     private func addProfileDetails(to contents: OWSTableContents) {
         let info = OWSTableSection()
-        info.customHeaderHeight = 18
-        var hasRows = false
-        func add(_ symbol: String, _ text: String) {
-            hasRows = true
+        info.customHeaderHeight = 12
+        if let phoneNumber, !phoneNumber.isEmpty {
+            let number = PhoneNumber.bestEffortFormatPartialUserSpecifiedTextToLookLikeAPhoneNumber(phoneNumber)
             info.add(OWSTableItem(customCellBlock: {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.selectionStyle = .none
-                var config = cell.defaultContentConfiguration()
-                config.image = UIImage(systemName: symbol)
-                config.text = text
-                config.textProperties.numberOfLines = 0
-                cell.contentConfiguration = config
-                return cell
+                OWSTableItem.buildCell(icon: .phone, itemName: number, accessoryType: .none)
             }, actionBlock: nil))
         }
-        if let phoneNumber, !phoneNumber.isEmpty {
-            add("phone", PhoneNumber.bestEffortFormatPartialUserSpecifiedTextToLookLikeAPhoneNumber(phoneNumber))
+        if let localUsernameState { appendUsernameRows(localUsernameState, to: info) }
+        contents.add(info)
+        if holidayBadges.isEmpty {
+            let empty = OWSTableSection()
+            empty.customHeaderHeight = 16
+            empty.hasBackground = false
+            empty.add(OWSTableItem(customCellBlock: {
+                let cell = UITableViewCell()
+                cell.backgroundColor = .clear
+                let card = BadgeGlassCard()
+                card.isUserInteractionEnabled = false
+                card.isAccessibilityElement = false
+                cell.contentView.addSubview(card)
+                card.autoPinEdgesToSuperviewEdges()
+                let icon = UIImageView(image: UIImage(systemName: "gift"))
+                icon.contentMode = .scaleAspectFit
+                icon.heightAnchor.constraint(equalToConstant: 38).isActive = true
+                let title = whispLabel(.headline)
+                title.text = "Виберіть перший бейдж"
+                let link = whispLabel(.subheadline)
+                link.text = BadgeMarketController.marketTitle + " ›"
+                link.textColor = .systemBlue
+                let panel = UIStackView(arrangedSubviews: [icon, title, link])
+                panel.axis = .vertical
+                panel.spacing = 10
+                card.addSubview(panel)
+                panel.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(top: 28, left: 16, bottom: 28, right: 16))
+                return cell
+            }, actionBlock: { [weak self] in
+                self?.navigationController?.pushViewController(BadgeMarketController(style: .insetGrouped), animated: true)
+            }))
+            contents.add(empty)
+            return
         }
-        if let handle = localUsernameState?.username, !handle.isEmpty {
-            add("at", handle.hasPrefix("@") ? handle : "@" + handle)
-        }
-        if hasRows { contents.add(info) }
-        guard !holidayBadges.isEmpty else { return }
         let badges = holidayBadges
         let collection = OWSTableSection()
         collection.hasBackground = false

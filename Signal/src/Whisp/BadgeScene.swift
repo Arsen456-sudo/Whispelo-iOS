@@ -14,6 +14,7 @@ extension HolidayBadge {
         case .hourglass: return (0xC18B38, 0x472653, "hourglass")
         case .lotus: return (0xCD4786, 0x511551, "camera.macro")
         case .phoenix: return (0xDD5529, 0x4D1223, "flame.fill")
+        case .dragon: return (0x16BFA8, 0x281645, "flame.fill")
         case .palace: return (0x7668DB, 0x2B1D50, "crown.fill")
         case .firstStar: return (0x577BED, 0x201449, "sparkles")
         case .polarNight: return (0x368BA9, 0x101D42, "moon.stars.fill")
@@ -83,8 +84,15 @@ final class BadgeScene: UIView {
             UIColor(red: CGFloat(v >> 16) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
         }
         let (light, dark, _) = badge.backdropStyle
-        wash.colors = [color(light).cgColor, color(dark).cgColor, UIColor.black.cgColor]
-        wash.locations = [0, 0.56, 1]
+        let seed = HolidayBadge.allCases.firstIndex(of: badge) ?? 0
+        let focus = CGFloat((seed * 13) % 35) / 35
+        wash.startPoint = CGPoint(x: 0.32 + focus * 0.36, y: 0.16 + CGFloat(seed % 5) * 0.035)
+        var hue: CGFloat = 0, sat: CGFloat = 0, brightness: CGFloat = 0
+        color(light).getHue(&hue, saturation: &sat, brightness: &brightness, alpha: nil)
+        let shift: CGFloat = seed.isMultiple(of: 2) ? 0.065 : -0.055
+        let mid = UIColor(hue: (hue + 1 + shift).truncatingRemainder(dividingBy: 1), saturation: sat * 0.88, brightness: brightness * 0.66, alpha: 1)
+        wash.colors = [color(light).cgColor, mid.cgColor, color(dark).cgColor, UIColor.black.cgColor]
+        wash.locations = [0, NSNumber(value: Double(0.21 + focus * 0.1)), 0.59, 1]
         setNeedsLayout()
     }
 

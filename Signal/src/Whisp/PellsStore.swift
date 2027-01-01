@@ -13,22 +13,25 @@ extension HolidayBadge {
 
     enum Rarity: Int {
         case rare = 100
-        case exceptional = 250
-        case epic = 500
+        case epic = 250
+        case legendary = 500
+        case limited = 1200
 
         var title: String {
             switch self {
             case .rare: return "Рідкісний"
-            case .exceptional: return "Надрідкісний"
             case .epic: return "Епічний"
+            case .legendary: return "Легендарний"
+            case .limited: return "Лімітований"
             }
         }
 
         @MainActor var tint: UIColor {
             switch self {
             case .rare: return .systemBlue
-            case .exceptional: return .systemIndigo
             case .epic: return .systemPurple
+            case .legendary: return .systemOrange
+            case .limited: return .systemTeal
             }
         }
     }
@@ -36,7 +39,7 @@ extension HolidayBadge {
     var collection: Collection {
         switch self {
         case .echo, .pulse, .orbit, .sonata, .aurora, .eclipse: return .whispelo
-        case .cherry, .whale, .kite, .vinyl, .koi, .butterfly, .hourglass, .lotus, .phoenix, .palace: return .wonders
+        case .dragon, .cherry, .whale, .kite, .vinyl, .koi, .butterfly, .hourglass, .lotus, .phoenix, .palace: return .wonders
         default: return .winter
         }
     }
@@ -44,8 +47,9 @@ extension HolidayBadge {
     var rarity: Rarity {
         switch self {
         case .cherry, .whale, .kite, .sonata, .echo, .bell, .gift, .ginger, .skate, .mittens, .candle, .lantern: return .rare
-        case .vinyl, .butterfly, .koi, .hourglass, .aurora, .pulse, .penguin, .cocoa, .snowman, .luna, .owl, .deer: return .exceptional
-        case .lotus, .phoenix, .palace, .eclipse, .orbit, .firstStar, .polarNight, .fox, .crystal, .fir: return .epic
+        case .vinyl, .butterfly, .koi, .hourglass, .aurora, .pulse, .penguin, .cocoa, .snowman, .luna, .owl, .deer: return .epic
+        case .dragon: return .limited
+        case .lotus, .phoenix, .palace, .eclipse, .orbit, .firstStar, .polarNight, .fox, .crystal, .fir: return .legendary
         }
     }
 }

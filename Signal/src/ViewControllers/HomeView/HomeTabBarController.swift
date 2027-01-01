@@ -331,7 +331,6 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
                 tabIconAnimator.stop()
             }
             selectedIndex = newValue.rawValue
-            WinterSnow.navigationChanged()
             if #available(iOS 18, *) { updateWinterIcons(active: newValue) }
         }
     }
@@ -1264,7 +1263,6 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
         }
         tabIconAnimator.stop()
         updateWinterIcons(active: tab)
-        WinterSnow.navigationChanged()
         if #available(iOS 26, *) {
             tabIconAnimator.animateArtwork(selectedTab.image, tab: tab, in: tabBar)
             return

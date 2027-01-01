@@ -8,14 +8,23 @@ struct BadgeMarketTests {
         let items = HolidayBadge.allCases
         #expect(items.filter { $0.collection == .winter }.count == 18)
         #expect(items.filter { $0.collection == .whispelo }.count == 6)
-        #expect(items.filter { $0.collection == .wonders }.count == 10)
-        #expect(items.count == 34)
+        #expect(items.filter { $0.collection == .wonders }.count == 11)
+        #expect(items.count == 35)
         #expect(Set(items.map(\.asset)).count == items.count)
         for item in items {
             let cost = item.rarity.rawValue
             #expect(PellsStore.remainingBalance(cost - 1, for: item) == nil)
             #expect(PellsStore.remainingBalance(cost, for: item) == 0)
             #expect(PellsStore.remainingBalance(cost + 17, for: item) == 17)
+        }
+    }
+
+    @Test func marketVisibility() {
+        for badge in HolidayBadge.allCases {
+            #expect(badge.isVisibleOnMarket("live"))
+            #expect(badge.isVisibleOnMarket("paused") == (badge == .dragon))
+            #expect(!badge.isVisibleOnMarket("hidden"))
+            #expect(!badge.isVisibleOnMarket(nil))
         }
     }
 

@@ -523,6 +523,7 @@ final class ConversationViewController: OWSViewController, OWSNavigationChildCon
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        layoutFloatingWhisp()
 
         guard hasViewWillAppearEverBegun else { return }
 

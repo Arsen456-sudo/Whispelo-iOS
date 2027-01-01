@@ -34,9 +34,13 @@ extension ConversationViewController {
             if !headerView.whisp.isHidden {
                 headerView.whisp.isHidden = true
                 headerView.whisp.stop()
-                updateBarButtonItems()
             }
             return
+        }
+        let icon = headerView.whisp
+        if icon.superview == nil {
+            icon.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(moveWhisp(_:))))
+            view.insertSubview(icon, belowSubview: bottomBarContainer)
         }
         headerView.whisp.openDetail = { [weak self] in
             guard let self else { return }
@@ -45,6 +49,48 @@ extension ConversationViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(whispChanged(_:)), name: WhispRepository.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(whispForeground), name: UIApplication.didBecomeActiveNotification, object: nil)
         updateWhispHeader(visit: true, activity: false)
+    }
+
+    private var whispLimits: CGRect {
+        let safe = view.safeAreaLayoutGuide.layoutFrame
+        var top = safe.minY
+        if let bar = navigationController?.navigationBar, !bar.isHidden {
+            top = max(top, bar.convert(bar.bounds, to: view).maxY)
+        }
+        let keyboard = view.keyboardLayoutGuide.layoutFrame
+        var bottom = keyboard.height > 0 ? min(safe.maxY, keyboard.minY) : safe.maxY
+        let elements: [UIView?] = [bottomBarContainer, inputToolbar]
+        for element in elements.compactMap({ $0 }) where element.window != nil && !element.isHidden && element.bounds.height > 0 {
+            bottom = min(bottom, element.convert(element.bounds, to: view).minY)
+        }
+        return CGRect(x: safe.minX + 8, y: top + 6, width: max(0, safe.width - 16), height: max(0, bottom - top - 14))
+    }
+
+    func layoutFloatingWhisp() {
+        let icon = headerView.whisp
+        guard icon.superview === view, !icon.isHidden else { return }
+        let area = whispLimits
+        let side = min(104, area.width, area.height)
+        icon.alpha = side < 44 ? 0 : 1
+        let position = headerView.whispPlacement
+        icon.frame = CGRect(x: area.minX + position.x * (area.width - side),
+                            y: area.minY + position.y * (area.height - side), width: side, height: side)
+    }
+
+    @objc private func moveWhisp(_ pan: UIPanGestureRecognizer) {
+        let area = whispLimits
+        let delta = pan.translation(in: view)
+        pan.setTranslation(.zero, in: view)
+        let icon = headerView.whisp
+        var position = headerView.whispPlacement
+        if area.width > icon.bounds.width {
+            position.x = min(1, max(0, position.x + delta.x / (area.width - icon.bounds.width)))
+        }
+        if area.height > icon.bounds.height {
+            position.y = min(1, max(0, position.y + delta.y / (area.height - icon.bounds.height)))
+        }
+        headerView.whispPlacement = position
+        layoutFloatingWhisp()
     }
 
     func stopWhispHeader() {
@@ -65,15 +111,13 @@ extension ConversationViewController {
         let icon = headerView.whisp
         guard let model = db.read(block: { WhispRepository.load(key, tx: $0) }),
               model.preferences.header, !model.preferences.hidden else {
-            let wasVisible = !icon.isHidden
             icon.isHidden = true
             icon.stop()
-            if wasVisible { updateBarButtonItems() }
             return
         }
         if icon.isHidden {
             icon.isHidden = false
-            updateBarButtonItems()
+            layoutFloatingWhisp()
         }
         var events = model.preferences.reactions ? model.pending.sorted { $0.rawValue < $1.rawValue } : []
         if visit && Date().timeIntervalSince(model.lastVisit ?? model.created) > 21600 && model.rest(at: Date()) == .idle {

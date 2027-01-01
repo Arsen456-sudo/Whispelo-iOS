@@ -16,11 +16,7 @@ class ConversationHeaderView: UIView {
     weak var delegate: ConversationHeaderViewDelegate?
 
     let whisp = WhispCanvas()
-    lazy var whispItem: UIBarButtonItem = {
-        let item = UIBarButtonItem(customView: whisp)
-        if #available(iOS 26, *) { item.hidesSharedBackground = true }
-        return item
-    }()
+    var whispPlacement = CGPoint(x: 1, y: 0)
 
     var titleIcon: UIImage? {
         get {
@@ -110,10 +106,6 @@ class ConversationHeaderView: UIView {
         whisp.compact = true
         whisp.isHidden = true
         whisp.isUserInteractionEnabled = true
-        let width = whisp.widthAnchor.constraint(equalToConstant: 48)
-        width.priority = .defaultHigh
-        width.isActive = true
-        whisp.heightAnchor.constraint(equalToConstant: 44).isActive = true
         let rootStack = UIStackView(arrangedSubviews: [avatarView, textRows])
         rootStack.isLayoutMarginsRelativeArrangement = true
         rootStack.axis = .horizontal

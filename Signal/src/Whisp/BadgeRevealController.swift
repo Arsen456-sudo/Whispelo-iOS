@@ -9,6 +9,9 @@ final class BadgeRevealController: UIViewController {
     private let account: UUID?
     private let wasActive: Bool
     private var played = false
+    var pendingPurchase: UUID?
+    private var awaitingConfirmation = false
+    private let waiting = UIActivityIndicatorView(style: .large)
     private let details = UIStackView()
     private let controls = UIStackView()
 
@@ -40,7 +43,8 @@ final class BadgeRevealController: UIViewController {
         title.accessibilityTraits.insert(.header)
         let caption = whispLabel(.headline)
         caption.text = celebrating ? "Бейдж у вашій колекції" : badge.collection.title
-        let subtitle = whispLabel(.subheadline)
+        let subtitle = BadgeTierLabel()
+        subtitle.configure(badge.rarity)
         subtitle.text = badge.rarity.title
         if !celebrating, let timestamp = WhispCloud.current?.badges[badge.rawValue] {
             subtitle.text = badge.rarity.title + " · " + Date(timeIntervalSince1970: timestamp).formatted(date: .long, time: .omitted)
@@ -53,7 +57,7 @@ final class BadgeRevealController: UIViewController {
             label.textAlignment = .center
             details.addArrangedSubview(label)
         }
-        subtitle.alpha = 0.8
+        subtitle.textColor = badge.rarity.tint
         let action = whispButton(wasActive ? "Зняти бейдж" : "Застосувати біля імені", primary: true) { [weak self] in self?.apply() }
         let close = whispButton("Готово") { [weak self] in self?.dismiss(animated: true) }
         controls.axis = .vertical
@@ -92,7 +96,14 @@ final class BadgeRevealController: UIViewController {
             art.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
             art.heightAnchor.constraint(lessThanOrEqualToConstant: 350),
         ])
-        if celebrating && !UIAccessibility.isReduceMotionEnabled {
+        if pendingPurchase != nil {
+            art.alpha = 0.48
+            details.isHidden = true
+            controls.isHidden = true
+            waiting.accessibilityLabel = "Підтвердження купівлі"
+            stack.addArrangedSubview(waiting)
+            waiting.startAnimating()
+        } else if celebrating && !UIAccessibility.isReduceMotionEnabled {
             art.alpha = 0
             details.alpha = 0
             controls.alpha = 0
@@ -101,7 +112,34 @@ final class BadgeRevealController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard celebrating, !played else { return }
+        guard celebrating, !played, !awaitingConfirmation else { return }
+        if let pendingPurchase {
+            awaitingConfirmation = true
+            Task {
+                do {
+                    let result = try await WhispCloud.perform("buy", item: badge.rawValue, account: pendingPurchase)
+                    guard result.badges[badge.rawValue] != nil else { throw WhispCloud.Failure.invalid }
+                    self.pendingPurchase = nil
+                    awaitingConfirmation = false
+                    waiting.stopAnimating()
+                    waiting.removeFromSuperview()
+                    details.alpha = 0
+                    controls.alpha = 0
+                    details.isHidden = false
+                    controls.isHidden = false
+                    view.layoutIfNeeded()
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    celebrate()
+                } catch {
+                    dismiss(animated: false) { OWSActionSheets.showErrorAlert(message: error.localizedDescription) }
+                }
+            }
+        } else {
+            celebrate()
+        }
+    }
+
+    private func celebrate() {
         played = true
         guard !UIAccessibility.isReduceMotionEnabled else {
             art.alpha = 1
@@ -111,12 +149,35 @@ final class BadgeRevealController: UIViewController {
         }
         art.transform = CGAffineTransform(scaleX: 0.12, y: 0.12).rotated(by: -0.5)
         let origin = art.convert(CGPoint(x: art.bounds.midX, y: art.bounds.midY), to: view)
-        let count = badge.rarity == .epic ? 36 : (badge.rarity == .rare ? 16 : 24)
+        let count: Int
+        let symbol: String
+        let rings: Int
+        switch badge.rarity {
+        case .rare: (count, symbol, rings) = (14, "sparkle", 0)
+        case .epic: (count, symbol, rings) = (22, "diamond.fill", 1)
+        case .legendary: (count, symbol, rings) = (34, "star.fill", 2)
+        case .limited: (count, symbol, rings) = (46, "flame.fill", 3)
+        }
+        for index in 0..<rings {
+            let halo = UIView(frame: CGRect(x: origin.x - 40, y: origin.y - 40, width: 80, height: 80))
+            halo.layer.cornerRadius = 40
+            halo.layer.borderColor = (index == 1 ? UIColor.systemYellow : badge.rarity.tint).cgColor
+            halo.layer.borderWidth = 1.4
+            halo.alpha = 0
+            view.insertSubview(halo, at: 1)
+            UIView.animateKeyframes(withDuration: 0.76, delay: Double(index) * 0.14, options: []) {
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.14) { halo.alpha = 0.9 }
+                UIView.addKeyframe(withRelativeStartTime: 0.14, relativeDuration: 0.86) { halo.alpha = 0 }
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
+                    halo.transform = CGAffineTransform(scaleX: 5, y: 5)
+                }
+            } completion: { _ in halo.removeFromSuperview() }
+        }
         for i in 0..<count {
             let angle = CGFloat(i) * 2 * .pi / CGFloat(count)
             let radius = min(view.bounds.width * 0.62, 250) * CGFloat(70 + (i * 23) % 40) / 100
-            let spark = UIImageView(image: UIImage(systemName: i.isMultiple(of: 3) ? "sparkle" : "circle.fill"))
-            spark.tintColor = i.isMultiple(of: 2) ? .white : .systemYellow
+            let spark = UIImageView(image: UIImage(systemName: i.isMultiple(of: 3) ? symbol : "circle.fill"))
+            spark.tintColor = i.isMultiple(of: 2) ? .white : badge.rarity.tint
             spark.frame.size = CGSize(square: i.isMultiple(of: 3) ? 18 : 6)
             spark.center = origin
             view.insertSubview(spark, at: 1)

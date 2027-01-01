@@ -26,7 +26,7 @@ enum HolidayBadge: String, CaseIterable {
     case deer = "deer"
     case echo, pulse, orbit, sonata, aurora, eclipse
 
-    case cherry, whale, kite, vinyl, koi, butterfly, hourglass, lotus, phoenix, palace
+    case dragon, cherry, whale, kite, vinyl, koi, butterfly, hourglass, lotus, phoenix, palace
 
     var title: String {
         switch self {
@@ -61,6 +61,7 @@ enum HolidayBadge: String, CaseIterable {
         case .lotus: return "Лотос"
         case .phoenix: return "Фенікс"
         case .palace: return "Небесний замок"
+        case .dragon: return "Нефритовий дракон"
         case .echo: return "Ехо"
         case .pulse: return "Пульс Whisp"
         case .orbit: return "Корона Whisp"
@@ -100,6 +101,7 @@ enum HolidayBadge: String, CaseIterable {
         case .lotus: return "WinterLotus"
         case .phoenix: return "WinterPhoenix"
         case .palace: return "WinterPalace"
+        case .dragon: return "WinterDragon"
         case .echo: return "WinterEcho"
         case .pulse: return "WinterPulse"
         case .orbit: return "WinterOrbit"
@@ -196,10 +198,10 @@ private final class HolidayBadgeSheet: UIViewController {
         } else if let date {
             detail.text = "Бейдж отримано \(date.formatted(date: .long, time: .omitted))"
         } else {
-            detail.text = badge.collection.title
+            detail.text = badge.rarity == .limited ? "Продаж ще не відкрито" : badge.collection.title
         }
-        let note = whispLabel(.subheadline)
-        note.textColor = .secondaryLabel
+        let note = BadgeTierLabel()
+        note.configure(badge.rarity)
         note.text = "\(badge.collection.title) · \(badge.rarity.title)"
         let button = whispButton("Готово", primary: true) { [weak self] in self?.dismiss(animated: true) }
         let stack = UIStackView(arrangedSubviews: [art, heading, detail, note, button])
