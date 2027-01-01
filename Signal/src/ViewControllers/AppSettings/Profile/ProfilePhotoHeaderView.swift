@@ -207,7 +207,8 @@ final class ProfilePhotoHeaderView: UIView {
         photoHeight = min(size.width * 1.08, size.height * 0.64).rounded()
         identityTop = photoHeight - min(44, photoHeight * 0.12)
         let headerSize = CGSize(width: size.width, height: identityTop + contentHeight)
-        let footerSize = CGSize(width: size.width, height: insets.bottom)
+        let rowsHeight = max(0, table.contentSize.height - (table.tableHeaderView?.bounds.height ?? 0) - (table.tableFooterView?.bounds.height ?? 0))
+        let footerSize = CGSize(width: size.width, height: max(insets.bottom, ceil(size.height - rowsHeight - contentHeight - insets.top + 48)))
         UIView.performWithoutAnimation {
             if table.tableHeaderView !== self || self.frame.size != headerSize {
                 self.frame.size = headerSize
@@ -234,11 +235,14 @@ final class ProfilePhotoHeaderView: UIView {
         } else {
             photoButton.frame = CGRect(x: 0, y: 0, width: table.bounds.width, height: identityTop)
         }
-        let distance = identityTop + nameAnchor.frame.midY - offset - owner.view.safeAreaInsets.top
+        let barCenter = owner.navigationController?.navigationBar.convert(
+            owner.navigationController?.navigationBar.bounds ?? .zero, to: owner.view
+        ).midY ?? owner.view.safeAreaInsets.top
+        let distance = nameAnchor.convert(nameAnchor.bounds, to: owner.view).midY - barCenter
         let shouldPin = distance <= (isPinned ? 2 : 0)
         let progress: CGFloat = UIAccessibility.isReduceMotionEnabled
             ? (shouldPin ? 0 : 1)
-            : max(0, min(1, distance / 20))
+            : max(0, min(1, distance / 26))
         nameAnchor.alpha = progress
         nameAnchor.accessibilityElementsHidden = shouldPin
         pinnedTitle.alpha = 1 - progress
@@ -264,7 +268,7 @@ private final class ProfilePhotoBackdropView: UIView {
     private var maskLength: CGFloat = 0
     private var identityTop: CGFloat = 0
     private(set) var isCompact = false
-    private let islandBridge = CAShapeLayer()
+    private let islandShade = CAShapeLayer()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -280,8 +284,8 @@ private final class ProfilePhotoBackdropView: UIView {
         photoView.layer.mask = clearMask
         softened.layer.mask = softMask
         layer.addSublayer(statusFade)
-        islandBridge.fillColor = UIColor.black.cgColor
-        layer.addSublayer(islandBridge)
+        islandShade.fillColor = UIColor.black.cgColor
+        layer.addSublayer(islandShade)
         let stops: [CGFloat] = [1, 0.98, 0.91, 0.72, 0.42, 0.16, 0.035, 0]
         for mask in [clearMask, softMask] {
             mask.colors = stops.map { UIColor.black.withAlphaComponent($0).cgColor }
@@ -336,7 +340,7 @@ private final class ProfilePhotoBackdropView: UIView {
         let surface: UIColor = traitCollection.userInterfaceStyle == .dark ? .black : .white
         statusFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(136, revealHeight * 0.5))
         statusFade.colors = [surface.withAlphaComponent(0.38).cgColor, surface.withAlphaComponent(0).cgColor]
-        // The cover, circular crop and bridge all follow the same scroll offset.
+
         func smooth(_ value: CGFloat) -> CGFloat {
             let t = max(0, min(1, value))
             return t * t * (3 - 2 * t)
@@ -345,55 +349,52 @@ private final class ProfilePhotoBackdropView: UIView {
         let length = revealHeight + pull
         let imageFrame = CGRect(x: (bounds.width - width) / 2, y: -max(0, offset), width: width, height: length)
         let top = window?.safeAreaInsets.top ?? 0
-        let island = !reduced && traitCollection.userInterfaceIdiom == .phone && top >= 59 && bounds.height > bounds.width
+        let island = !reduced && traitCollection.userInterfaceIdiom == .phone && top >= 59
+            && bounds.height > bounds.width && abs((window?.bounds.width ?? 0) - bounds.width) < 2
         let edge = island ? top - 11 : top
         let bottom = identityTop - offset - 12
-        let base = min(112, bounds.width * 0.28)
-        let travel = max(40, identityTop - base - edge - 12)
-        let fraction = smooth((offset / travel - 0.15) / 0.67)
-        let morph = reduced ? (fraction >= 0.5 ? CGFloat(1) : 0) : fraction
-        let approach = smooth((edge + base - bottom) / base)
-        let diameter = base * (1 - 0.66 * approach)
-        let circle = CGRect(x: bounds.midX - diameter / 2, y: bottom - diameter, width: diameter, height: diameter)
+        let base = min(108, bounds.width * 0.28)
+        // Keep the expanded cover stable, then snap through a short reversible crop.
+        let travel = max(1, identityTop - edge - base - 12)
+        let phase = smooth((offset / travel - 0.24) / 0.46)
+        let morph = reduced ? (phase >= 0.5 ? CGFloat(1) : 0) : phase
+        let approach = smooth((edge + base + 24 - bottom) / (base + 24))
+        let diameter = base * (1 - 0.72 * approach) * (1 - 0.045 * sin(.pi * morph))
+        let side = width + (diameter - width) * morph
+        let height = length + (diameter - length) * morph
+        let y = imageFrame.minY + (bottom - diameter - imageFrame.minY) * morph
         isCompact = morph > 0.5
-        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * morph }
-        photoView.frame = CGRect(
-            x: mix(imageFrame.minX, circle.minX), y: mix(imageFrame.minY, circle.minY),
-            width: mix(imageFrame.width, diameter), height: mix(imageFrame.height, diameter)
-        )
-        photoView.layer.cornerRadius = min(photoView.bounds.width, photoView.bounds.height) * morph / 2
+        photoView.frame = CGRect(x: bounds.midX - side / 2, y: y, width: side, height: height)
+        photoView.layer.cornerRadius = min(side, height) * smooth(morph / 0.84) / 2
         softened.frame = imageFrame
         softened.alpha = 1 - morph
         softened.isHidden = morph >= 1
-        clearMask.opacity = 1
-        photoView.alpha = 1 - smooth((approach - 0.48) / 0.52)
         statusFade.opacity = Float(1 - morph)
-        islandBridge.isHidden = true
-        if island, morph > 0.98, bottom > edge - 1, circle.minY < edge + 16 {
-            let reach = smooth((edge + 16 - circle.minY) / 18) * smooth((approach - 0.22) / 0.65)
-            let radius = diameter / 2
+        islandShade.isHidden = true
+        photoView.alpha = 1 - smooth((edge + 32 - bottom) / 32)
+        // Tangent curves meet the same circle as the image. No separate moving orb.
+        if island, morph >= 1, bottom > edge {
+            let r = diameter / 2
             let x = bounds.midX
-            let y = edge - 3
-            let w = min(radius * 0.58, max(0, bottom - edge) / 3) * reach
-            let end = max(y, min(bottom, circle.midY + radius * 0.3))
-            let neck = UIBezierPath()
-            neck.move(to: CGPoint(x: x - w - 13, y: y))
-            neck.addCurve(to: CGPoint(x: x - w, y: end),
-                          controlPoint1: CGPoint(x: x - w * 0.4, y: y + 4),
-                          controlPoint2: CGPoint(x: x - w * 0.45, y: end - 8))
-            neck.addQuadCurve(to: CGPoint(x: x + w, y: end), controlPoint: CGPoint(x: x, y: min(bottom, end + w)))
-            neck.addCurve(to: CGPoint(x: x + w + 13, y: y),
-                          controlPoint1: CGPoint(x: x + w * 0.45, y: end - 8),
-                          controlPoint2: CGPoint(x: x + w * 0.4, y: y + 4))
-            neck.close()
-            // A shrinking circular silhouette joins the neck while the image fades.
-            let radiusAtEdge = min(radius, max(0, bottom - edge) / 2)
-            let orb = CGRect(x: x - radiusAtEdge, y: bottom - radiusAtEdge * 2,
-                             width: radiusAtEdge * 2, height: radiusAtEdge * 2)
-            neck.append(UIBezierPath(ovalIn: orb))
-            islandBridge.path = neck.cgPath
-            islandBridge.opacity = Float(reach * smooth((bottom - edge) / 18))
-            islandBridge.isHidden = false
+            let cy = photoView.frame.midY
+            let join = smooth((edge + 14 - photoView.frame.minY) / 22)
+            if join > 0 {
+                let cap = edge - 4
+                let half = r + 14 * join
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: x - half, y: cap))
+                path.addCurve(to: CGPoint(x: x - r, y: cy),
+                              controlPoint1: CGPoint(x: x - r, y: cap),
+                              controlPoint2: CGPoint(x: x - r, y: cy - max(0, cy - cap) * 0.45))
+                path.addArc(withCenter: CGPoint(x: x, y: cy), radius: r, startAngle: .pi, endAngle: 0, clockwise: false)
+                path.addCurve(to: CGPoint(x: x + half, y: cap),
+                              controlPoint1: CGPoint(x: x + r, y: cy - max(0, cy - cap) * 0.45),
+                              controlPoint2: CGPoint(x: x + r, y: cap))
+                path.close()
+                islandShade.path = path.cgPath
+                islandShade.opacity = Float(join * smooth((bottom - edge) / 10))
+                islandShade.isHidden = false
+            }
         }
         if morph >= 1 {
             photoView.layer.mask = nil

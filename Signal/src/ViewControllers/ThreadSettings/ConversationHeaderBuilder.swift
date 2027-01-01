@@ -617,8 +617,7 @@ struct ConversationHeaderBuilder {
             tx: transaction,
         ))
         if let id = HolidayBadge.accountID(for: delegate.thread),
-           HolidayBadge.firstStar.isVisible(for: id, tx: transaction),
-           let badge = HolidayBadge.firstStar.image {
+           let badge = WhispCloud.snapshot(transaction, id: id)?.selected?.image {
             let attachment = NSTextAttachment()
             attachment.image = badge
             attachment.bounds = CGRect(x: 0, y: -5, width: 30, height: 30)

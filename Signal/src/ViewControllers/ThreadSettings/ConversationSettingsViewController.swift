@@ -303,6 +303,14 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        if let id = HolidayBadge.accountID(for: thread) {
+            Task { [weak self] in
+                let old = DependenciesBridge.shared.db.read { WhispCloud.snapshot($0, id: id) }
+                guard let fresh = try? await WhispCloud.perform("profile", contact: id),
+                      fresh != old, let self, HolidayBadge.accountID(for: self.thread) == id else { return }
+                self.updateTableContents()
+            }
+        }
         if usesContactPhotoCover {
             updateNavigationBar()
         }

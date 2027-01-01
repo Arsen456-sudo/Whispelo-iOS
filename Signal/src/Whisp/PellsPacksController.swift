@@ -23,6 +23,11 @@ final class PellsPacksController: UITableViewController {
     }
 
     @objc private func loadProducts() {
+        guard WhispCloud.current?.storeReady == true else {
+            status = "Поповнення через App Store ще не налаштоване. Адміністратор може зарахувати Pells."
+            tableView.reloadData()
+            return
+        }
         guard !busy else { return }
         busy = true
         status = "Завантаження цін…"
@@ -38,7 +43,7 @@ final class PellsPacksController: UITableViewController {
             self.busy = false
             self.status = self.products.isEmpty
                 ? "App Store не надав ціни. Покупки для цієї збірки або регіону зараз недоступні."
-                : "Pells можна витрачати на бейджі. Баланс прив’язаний до поточного акаунта на цьому пристрої. Після видалення застосунку відновити його не вдасться."
+                : "Pells можна витрачати на бейджі. Баланс зберігається у вашому акаунті."
             self.tableView.reloadData()
         }
     }

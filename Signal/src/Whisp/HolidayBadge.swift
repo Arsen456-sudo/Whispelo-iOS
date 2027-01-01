@@ -3,7 +3,7 @@ import UIKit
 import SignalServiceKit
 import LibSignalClient
 
-/// Profile decorations stored only on this device, separate from service-issued badges.
+/// Profile decorations managed by Whispelo, separate from service-issued badges.
 enum HolidayBadge: String, CaseIterable {
     case firstStar = "new-year-2027"
 
@@ -88,18 +88,13 @@ enum HolidayBadge: String, CaseIterable {
     @MainActor
     var image: UIImage? { UIImage(named: asset)?.withRenderingMode(.alwaysOriginal) }
 
-    func key(_ tx: DBReadTransaction) -> String? {
-        guard let account = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx) else { return nil }
-        return account.aci.serviceIdString + "." + rawValue
-    }
-
     func received(in tx: DBReadTransaction) -> Date? {
-        guard let key = key(tx) else { return nil }
-        if let earned = KeyValueStore(collection: "Whispelo.HolidayBadges.v1").getDate(key, transaction: tx) {
-            return earned
+        guard let state = WhispCloud.snapshot(tx) else {
+            guard let id = Self.localAccountID(tx) else { return nil }
+            return WhispCloud.legacyBadge(self, id: id, tx: tx)
         }
-        guard let id = Self.localAccountID(tx) else { return nil }
-        return grantDate(for: id)
+        guard let seconds = state.badges[rawValue] else { return nil }
+        return Date(timeIntervalSince1970: seconds)
     }
 
     @MainActor
@@ -117,17 +112,19 @@ enum HolidayBadge: String, CaseIterable {
             presenter = next
         }
         guard !(presenter is HolidayBadgeSheet) else { return }
-        let result: (Date, Bool)? = DependenciesBridge.shared.db.write { tx -> (Date, Bool)? in
-            guard let key = self.key(tx) else { return nil }
-            if let existing = self.received(in: tx) { return (existing, false) }
-            let now = Date()
-            KeyValueStore(collection: "Whispelo.HolidayBadges.v1").setDate(now, key: key, transaction: tx)
-            return (now, true)
+        Task { [weak presenter] in
+            let wasOwned = WhispCloud.current?.badges[rawValue] != nil
+            do {
+                let state = try await WhispCloud.perform("claim")
+                guard let timestamp = state.badges[rawValue] else { return }
+                let sheet = HolidayBadgeSheet(badge: self, date: Date(timeIntervalSince1970: timestamp), isNew: !wasOwned)
+                presenter?.present(sheet, animated: true)
+            } catch {
+                let alert = UIAlertController(title: "Ринок бейджів", message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                presenter?.present(alert, animated: true)
+            }
         }
-        guard let (date, isNew) = result else { return }
-        if isNew { NotificationCenter.default.post(name: Self.changed, object: nil) }
-        let sheet = HolidayBadgeSheet(badge: self, date: date, isNew: isNew)
-        presenter.present(sheet, animated: true)
     }
 }
 

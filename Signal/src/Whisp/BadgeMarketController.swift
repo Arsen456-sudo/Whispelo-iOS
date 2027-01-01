@@ -7,8 +7,69 @@ import UIKit
 final class BadgeMarketController: UITableViewController {
     static let marketTitle = "Ринок бейджів"
     private let collections = HolidayBadge.Collection.allCases
-    private let catalog = Dictionary(grouping: HolidayBadge.allCases, by: \.collection)
+    private var catalog = Dictionary(grouping: HolidayBadge.allCases, by: \.collection)
     private var owned = Set<HolidayBadge>()
+
+    private var syncTask: Task<Void, Never>?
+    private var status: String?
+    private let filter = UISegmentedControl(items: ["Усі", "Рідкісні", "Надрідкісні", "Епічні"])
+
+    @objc private func applyFilter() {
+        let choices: [HolidayBadge.Rarity?] = [nil, .rare, .exceptional, .epic]
+        guard choices.indices.contains(filter.selectedSegmentIndex) else { return }
+        let selection = choices[filter.selectedSegmentIndex]
+        let next = Dictionary(grouping: HolidayBadge.allCases.filter { selection == nil || $0.rarity == selection }, by: \.collection)
+        var removed: [IndexPath] = []
+        var added: [IndexPath] = []
+        for (index, category) in collections.enumerated() {
+            let old = catalog[category] ?? []
+            let new = next[category] ?? []
+            for (row, badge) in old.enumerated() where !new.contains(badge) {
+                removed.append(IndexPath(row: row, section: index + 1))
+            }
+            for (row, badge) in new.enumerated() where !old.contains(badge) {
+                added.append(IndexPath(row: row, section: index + 1))
+            }
+        }
+        let animation: UITableView.RowAnimation = UIAccessibility.isReduceMotionEnabled ? .none : .fade
+        tableView.performBatchUpdates { [self] in
+            catalog = next
+            tableView.deleteRows(at: removed, with: animation)
+            tableView.insertRows(at: added, with: animation)
+        }
+    }
+
+    @objc private func pair() {
+        guard WhispCloud.configured else {
+            OWSActionSheets.showErrorAlert(message: "Сервер ринку ще не підключено. Доступний локальний перегляд колекції.")
+            return
+        }
+        guard let code = WhispCloud.pairingCode() else { return }
+        let alert = UIAlertController(title: "Підключити пристрій", message: "Передайте адміністратору код і ID з профілю. Після підтвердження потягніть список вниз. Для показу бейджів сервер отримуватиме хеш ID вашого акаунта та відкритих профілів.\n\n" + code, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Скопіювати код", style: .default) { _ in UIPasteboard.general.string = code })
+        alert.addAction(UIAlertAction(title: "Закрити", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    @objc private func sync() {
+        guard WhispCloud.configured else {
+            status = "Попередній перегляд на пристрої. Купівля стане доступною після підключення сервера."
+            refreshControl?.endRefreshing()
+            return
+        }
+        syncTask?.cancel()
+        syncTask = Task { [weak self] in
+            do {
+                try await WhispCloud.perform()
+                self?.status = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.status = error.localizedDescription
+            }
+            self?.refreshControl?.endRefreshing()
+            self?.refresh()
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -18,11 +79,23 @@ final class BadgeMarketController: UITableViewController {
         tableView.rowHeight = UITableView.automaticDimension
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: PellsStore.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: HolidayBadge.changed, object: nil)
+        let bar = UIView(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 56))
+        filter.selectedSegmentIndex = 0
+        filter.apportionsSegmentWidthsByContent = true
+        filter.addTarget(self, action: #selector(applyFilter), for: .valueChanged)
+        bar.addSubview(filter)
+        filter.autoPinEdgesToSuperviewMargins()
+        tableView.tableHeaderView = bar
+        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "link"), style: .plain, target: self, action: #selector(pair))
+        navigationItem.rightBarButtonItem?.accessibilityLabel = "Підключити пристрій"
+        refreshControl = UIRefreshControl()
+        refreshControl?.addTarget(self, action: #selector(sync), for: .valueChanged)
         PellsStore.start()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        sync()
         refresh()
     }
 
@@ -44,7 +117,7 @@ final class BadgeMarketController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 0 ? "Баланс і придбані бейджі зберігаються лише на цьому пристрої для поточного акаунта." : nil
+        section == 0 ? status : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -53,7 +126,7 @@ final class BadgeMarketController: UITableViewController {
             var content = cell.defaultContentConfiguration()
             content.text = "\(PellsStore.balance) Pells"
             content.textProperties.font = .preferredFont(forTextStyle: .title2).bold()
-            content.secondaryText = "Поповнити баланс"
+            content.secondaryText = WhispCloud.current == nil ? "Підключити пристрій" : "Поповнити баланс"
             content.secondaryTextProperties.color = .systemBlue
             content.image = UIImage(named: "Pells")
             content.imageProperties.maximumSize = CGSize(width: 58, height: 58)
@@ -76,7 +149,7 @@ final class BadgeMarketController: UITableViewController {
         info.axis = .vertical
         info.spacing = 4
         let price = whispLabel(.subheadline)
-        price.text = owned.contains(badge) ? "Отримано" : "\(badge.rarity.rawValue) Pells"
+        price.text = WhispCloud.selected == badge ? "Активний" : owned.contains(badge) ? "Отримано" : "\(badge.rarity.rawValue) Pells"
         price.textColor = owned.contains(badge) ? .secondaryLabel : .systemBlue
         price.setContentCompressionResistancePriority(.required, for: .horizontal)
         let row = UIStackView(arrangedSubviews: [art, info, price])
@@ -95,20 +168,33 @@ final class BadgeMarketController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard indexPath.section > 0 else { showPacks(); return }
-        let badge = catalog[collections[indexPath.section - 1], default: []][indexPath.row]
-        if owned.contains(badge) {
-            badge.inspect(from: self, owned: true)
+        let account = WhispCloud.current?.storeToken
+        guard indexPath.section > 0 else {
+            if account == nil { pair() } else { showPacks() }
             return
         }
-        guard let account = PellsStore.accountToken() else { return }
-        let sheet = BadgeOffer(badge: badge) { [weak self] purchase in
+        let badge = catalog[collections[indexPath.section - 1], default: []][indexPath.row]
+        let isOwned = owned.contains(badge)
+        guard isOwned || account != nil else { pair(); return }
+        let active = WhispCloud.selected == badge
+        let label = isOwned ? (active ? "Зняти бейдж" : (account == nil ? "Приміряти на пристрої" : "Застосувати біля імені")) : nil
+        let sheet = BadgeOffer(badge: badge, selection: label) { [weak self] purchase in
             guard let self else { return }
+            guard let account else {
+                WhispCloud.preview(active ? nil : badge)
+                return
+            }
             guard purchase else { self.showPacks(); return }
-            switch PellsStore.redeem(badge, account: account) {
-            case .owned, .purchased: badge.inspect(from: self, owned: true)
-            case .insufficient: self.showPacks()
-            case .unavailable: OWSActionSheets.showErrorAlert(message: "Акаунт змінився. Відкрийте ринок ще раз.")
+            Task {
+                do {
+                    let action = isOwned ? (active ? "clear" : "equip") : "buy"
+                    try await WhispCloud.perform(action, item: badge.rawValue, account: account)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    if !isOwned { badge.inspect(from: self, owned: true) }
+                } catch {
+                    self.sync()
+                    OWSActionSheets.showErrorAlert(message: error.localizedDescription)
+                }
             }
         }
         present(sheet, animated: true)
@@ -123,8 +209,11 @@ private final class BadgeOffer: UIViewController {
     private let badge: HolidayBadge
     private let confirm: (Bool) -> Void
 
-    init(badge: HolidayBadge, confirm: @escaping (Bool) -> Void) {
+    private let selection: String?
+
+    init(badge: HolidayBadge, selection: String?, confirm: @escaping (Bool) -> Void) {
         self.badge = badge
+        self.selection = selection
         self.confirm = confirm
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
@@ -146,11 +235,11 @@ private final class BadgeOffer: UIViewController {
         detail.text = "\(badge.rarity.title) · \(cost) Pells"
         let funds = whispLabel(.footnote)
         funds.text = "Баланс: \(balance) Pells"
-        let action = balance >= cost ? "Купити за \(cost) Pells" : "Поповнити баланс"
+        let action = selection ?? (balance >= cost ? "Купити за \(cost) Pells" : "Поповнити баланс")
         let button = whispButton(action, primary: true) { [weak self] in
             guard let self else { return }
             let confirm = self.confirm
-            self.dismiss(animated: true) { confirm(balance >= cost) }
+            self.dismiss(animated: true) { confirm(self.selection != nil || balance >= cost) }
         }
         let cancel = UIButton(type: .system)
         cancel.setTitle(CommonStrings.cancelButton, for: .normal)
