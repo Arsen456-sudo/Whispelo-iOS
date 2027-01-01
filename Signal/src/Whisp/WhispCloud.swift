@@ -30,7 +30,7 @@ enum WhispCloud {
         }
     }
 
-    private static let projectRef = ""
+    private static let projectRef = "ewvuqyajuksloniibzmv"
     static var configured: Bool { !projectRef.isEmpty }
 
     private static let cache = KeyValueStore(collection: "Whispelo.Market.v2")

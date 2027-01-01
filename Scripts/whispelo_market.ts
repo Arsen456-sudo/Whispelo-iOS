@@ -35,9 +35,11 @@ Deno.serve(async req => {
     || (["buy","equip"].includes(body.action) && (typeof body.item !== "string" || !/^[a-z0-9-]{1,40}$/.test(body.item)))) return fail(400);
   const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));
   const fingerprint = Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const secret = JSON.parse(env.get("SUPABASE_SECRET_KEYS") || "{}").default;
+  const key = secret || env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!key) return fail(503);
   const rpc = (action:string,item:unknown) => fetch(Deno.env.get("SUPABASE_URL")+"/rest/v1/rpc/whisp_market", {
-    method:"POST", headers:{apikey:key, Authorization:"Bearer "+key, "Content-Type":"application/json"},
+    method:"POST", headers:{apikey:key, ...(secret ? {} : {Authorization:"Bearer "+key}), "Content-Type":"application/json"},
     body:JSON.stringify({actor:body.actor,fingerprint,action,item,target:body.target??null})
   });
   let item = body.item??null;
@@ -48,5 +50,6 @@ Deno.serve(async req => {
   }
   const result = await rpc(body.action,item);
   if (!result.ok) return fail(502);
-  return Response.json({...await result.json(),storeReady:ready},{headers:{"Cache-Control":"no-store"}});
+  const data = await result.json();
+  return Response.json(data.error ? data : {...data,storeReady:ready},{headers:{"Cache-Control":"no-store"}});
 });
