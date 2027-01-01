@@ -7,15 +7,79 @@ import LibSignalClient
 enum HolidayBadge: String, CaseIterable {
     case firstStar = "new-year-2027"
 
+    case polarNight = "polar-night"
+    case fox = "frost-fox"
+    case bell = "jingle"
+    case gift = "mint-gift"
+    case penguin = "penguin"
+    case crystal = "crystal"
+    case ginger = "ginger"
+    case cocoa = "cocoa"
+    case lantern = "lantern"
+    case snowman = "snowman"
+    case fir = "fir"
+    case luna = "luna"
+    case owl = "owl"
+    case skate = "skate"
+    case mittens = "mittens"
+    case candle = "candle"
+    case deer = "deer"
+
+    var title: String {
+        switch self {
+        case .firstStar: return "Перша зоря"
+        case .polarNight: return "Полярна ніч"
+        case .fox: return "Рудий мороз"
+        case .bell: return "Передзвін"
+        case .gift: return "М’ятний дар"
+        case .penguin: return "Діджей Пін"
+        case .crystal: return "Крижинка"
+        case .ginger: return "Пряник"
+        case .cocoa: return "Зефірка"
+        case .lantern: return "Маячок"
+        case .snowman: return "Сніговик"
+        case .fir: return "Ялинка"
+        case .luna: return "Тиха ніч"
+        case .owl: return "Сова"
+        case .skate: return "Ковзан"
+        case .mittens: return "Рукавички"
+        case .candle: return "Вогник"
+        case .deer: return "Оленятко"
+        }
+    }
+
+    var asset: String {
+        switch self {
+        case .firstStar: return "WhispNewYear2027"
+        case .polarNight: return "WinterGlobe"
+        case .fox: return "WinterFox"
+        case .bell: return "WinterJingle"
+        case .gift: return "WinterMintGift"
+        case .penguin: return "WinterPenguin"
+        case .crystal: return "WinterCrystal"
+        case .ginger: return "WinterGinger"
+        case .cocoa: return "WinterCocoa"
+        case .lantern: return "WinterLantern"
+        case .snowman: return "WinterSnowman"
+        case .fir: return "WinterFir"
+        case .luna: return "WinterLuna"
+        case .owl: return "WinterOwl"
+        case .skate: return "WinterSkate"
+        case .mittens: return "WinterMittens"
+        case .candle: return "WinterCandle"
+        case .deer: return "WinterDeer"
+        }
+    }
+
     static let changed = Notification.Name("Whispelo.HolidayBadge.changed")
     var link: String { "whispelo://badge/" + rawValue }
 
     static func parse(_ url: URL) -> Self? {
-        allCases.first { $0.link == url.absoluteString }
+        firstStar.link == url.absoluteString ? .firstStar : nil
     }
 
     @MainActor
-    var image: UIImage? { UIImage(named: "WhispNewYear2027")?.withRenderingMode(.alwaysOriginal) }
+    var image: UIImage? { UIImage(named: asset)?.withRenderingMode(.alwaysOriginal) }
 
     private func key(_ tx: DBReadTransaction) -> String? {
         guard let account = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx) else { return nil }
@@ -32,7 +96,15 @@ enum HolidayBadge: String, CaseIterable {
     }
 
     @MainActor
+    func inspect(from presenter: UIViewController, owned: Bool) {
+        guard presenter.presentedViewController == nil else { return }
+        let date: Date? = owned ? DependenciesBridge.shared.db.read { self.received(in: $0) } : nil
+        presenter.present(HolidayBadgeSheet(badge: self, date: date, isNew: false), animated: true)
+    }
+
+    @MainActor
     func open(from root: UIViewController) {
+        guard self == .firstStar else { return }
         var presenter = root
         while let next = presenter.presentedViewController, !next.isBeingDismissed {
             presenter = next
@@ -54,10 +126,10 @@ enum HolidayBadge: String, CaseIterable {
 
 private final class HolidayBadgeSheet: UIViewController {
     private let badge: HolidayBadge
-    private let date: Date
+    private let date: Date?
     private let isNew: Bool
 
-    init(badge: HolidayBadge, date: Date, isNew: Bool) {
+    init(badge: HolidayBadge, date: Date?, isNew: Bool) {
         self.badge = badge
         self.date = date
         self.isNew = isNew
@@ -75,19 +147,24 @@ private final class HolidayBadgeSheet: UIViewController {
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
-        let art = UIImageView(image: badge.image)
-        art.contentMode = .scaleAspectFit
+        let art = WinterBadgeArt(badge)
         art.isAccessibilityElement = false
         let heading = whispLabel(.title2)
         art.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         art.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heading.accessibilityTraits = .header
-        heading.text = "Перша зоря 2027"
+        heading.text = badge.title
         let detail = whispLabel(.body)
-        detail.text = isNew ? "Ви отримали новорічний бейдж!" : "Бейдж отримано \(date.formatted(date: .long, time: .omitted))"
+        if isNew {
+            detail.text = "Ви отримали новорічний бейдж!"
+        } else if let date {
+            detail.text = "Бейдж отримано \(date.formatted(date: .long, time: .omitted))"
+        } else {
+            detail.text = "Зимова колекція 2027"
+        }
         let note = whispLabel(.subheadline)
         note.textColor = .secondaryLabel
-        note.text = "Бейдж видно лише вам у профілі на цьому пристрої."
+        note.text = "Святкова відзнака Whispelo. Відображається в застосунку без змін опису профілю."
         let button = whispButton("Готово", primary: true) { [weak self] in self?.dismiss(animated: true) }
         let stack = UIStackView(arrangedSubviews: [art, heading, detail, note, button])
         stack.translatesAutoresizingMaskIntoConstraints = false

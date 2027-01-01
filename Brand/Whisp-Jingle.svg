@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512"><defs>
+<linearGradient id="gold" x2=".94" y2=".25"><stop stop-color="#d96919"/><stop offset=".23" stop-color="#ffb231"/><stop offset=".49" stop-color="#fff29b"/><stop offset=".76" stop-color="#ffac2e"/><stop offset="1" stop-color="#d96529"/></linearGradient>
+<linearGradient id="berry" x2=".3" y2="1"><stop stop-color="#ffafb6"/><stop offset=".43" stop-color="#ff4057"/><stop offset="1" stop-color="#aa104f"/></linearGradient>
+<linearGradient id="mint" x2=".24" y2="1"><stop stop-color="#b4ffcf"/><stop offset=".46" stop-color="#1ad4aa"/><stop offset="1" stop-color="#008984"/></linearGradient>
+<linearGradient id="frost" x2=".3" y2="1"><stop stop-color="white"/><stop offset=".57" stop-color="#e2fcff"/><stop offset="1" stop-color="#94c0ff"/></linearGradient>
+<linearGradient id="lilac" x2=".24" y2="1"><stop stop-color="#ffbaf9"/><stop offset=".45" stop-color="#ae76ff"/><stop offset="1" stop-color="#572391"/></linearGradient>
+<linearGradient id="ink" x2=".2" y2="1"><stop stop-color="#555990"/><stop offset=".43" stop-color="#2d3469"/><stop offset="1" stop-color="#161438"/></linearGradient>
+<radialGradient id="ginger" cx=".44" cy=".36" r=".71"><stop stop-color="#ffce7a"/><stop offset=".62" stop-color="#de7e36"/><stop offset="1" stop-color="#90321f"/></radialGradient>
+</defs><g stroke="#381938" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"><g id="moving">
+<circle cx="256" cy="103" r="50" fill="none" stroke-width="35"/><circle cx="256" cy="103" r="50" fill="none" stroke="#ffce51" stroke-width="17"/>
+<path d="M179 126C87 171 159 284 65 361Q38 381 72 408Q256 481 440 408Q474 381 447 361C353 284 425 171 333 126Q255 90 179 126Z" fill="url(#gold)"/>
+<path fill="none" stroke="#a14818" d="M89 343Q256 381 423 343"/>
+<path fill="none" stroke="#fff8be" stroke-width="17" d="M197 174Q160 194 158 263"/>
+<ellipse fill="#9e3a26" cx="256" cy="406" rx="187" ry="43"/>
+<circle cx="256" cy="427" r="51" fill="url(#gold)"/>
+<path fill="url(#gold)" d="M77 358Q256 387 435 358Q465 363 449 398Q256 449 63 398Q47 363 77 358Z"/>
+<path d="M69 372Q247 404 414 377" stroke="#fff4ae" fill="none"/>
+<path fill="url(#berry)" d="M231 92Q117 -4 90 58Q62 126 106 146Q151 164 230 116L166 183L202 177L214 209L256 121L298 209L310 177L346 183L282 116Q361 164 406 146Q450 126 422 58Q395 -4 281 92Z"/>
+<path d="M218 102Q152 67 127 102M294 102Q360 67 385 102" fill="none" stroke="#971448" stroke-width="13"/>
+<rect x="216" y="64" rx="33" width="80" height="80" fill="url(#berry)"/>
+<path fill="#fff7c8" stroke="#ae571f" stroke-width="6" d="M256 209Q262 261 310 268Q262 275 256 327Q250 275 202 268Q250 261 256 209Z"/>
+</g></g></svg>

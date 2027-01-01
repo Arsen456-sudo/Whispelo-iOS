@@ -218,6 +218,16 @@ struct ConversationHeaderBuilder {
 
         builder.addButtons()
 
+        if let id = HolidayBadge.accountID(for: contactThread) {
+            let badges = HolidayBadge.allCases.filter { $0.isVisible(for: id, tx: transaction) }
+            if !badges.isEmpty {
+                builder.subviews.append(.spacer(withHeight: 16))
+                builder.subviews.append(WinterBadgeGrid(badges) { [weak delegate] badge in
+                    guard let delegate else { return }
+                    badge.inspect(from: delegate, owned: false)
+                })
+            }
+        }
         return builder.build()
     }
 
@@ -768,6 +778,9 @@ struct ConversationHeaderBuilder {
         stackView.alignment = .center
         stackView.isUserInteractionEnabled = true
         stackView.isLayoutMarginsRelativeArrangement = true
+        for row in stackView.arrangedSubviews where row is WinterBadgeGrid {
+            row.widthAnchor.constraint(equalTo: stackView.layoutMarginsGuide.widthAnchor).isActive = true
+        }
         if options.contains(.usesPhotoCover) {
             stackView.directionalLayoutMargins = .init(top: 0, leading: 16, bottom: 0, trailing: 16)
             for row in stackView.arrangedSubviews where row.accessibilityIdentifier == "profileActions" {

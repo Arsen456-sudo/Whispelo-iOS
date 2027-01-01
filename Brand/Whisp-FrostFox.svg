@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512"><title>Whispelo · Рудий мороз</title>
+<defs>
+<linearGradient id="f" x2=".17" y2="1"><stop stop-color="#ffdf81"/><stop offset=".42" stop-color="#ff9d34"/><stop offset=".8" stop-color="#eb461c"/><stop offset="1" stop-color="#b63036"/></linearGradient>
+<linearGradient id="sc" x2=".13" y2="1"><stop stop-color="#ff9eb0"/><stop offset=".38" stop-color="#f23857"/><stop offset="1" stop-color="#8f1547"/></linearGradient>
+<linearGradient id="fur" x2=".12" y2="1"><stop stop-color="#fff"/><stop offset=".54" stop-color="#fff6db"/><stop offset="1" stop-color="#ffc697"/></linearGradient>
+<g id="ear"><path d="M81 226Q36 117 67 37Q80 6 191 112L190 211Z" fill="url(#f)"/>
+<path d="M99 178Q71 93 88 66Q133 89 157 140Z" fill="#75304b" stroke-width="5"/>
+<path d="M57 77Q55 28 83 23Q112 28 136 56Q87 49 57 77Z" fill="#412442" stroke="none"/>
+<path d="M110 168L97 110L115 130L122 105L136 150Z" fill="#ffb5a4" stroke="none"/></g>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round" stroke="#351d40" stroke-width="10">
+<g id="scarf">
+<path fill="url(#sc)" d="M312 357Q392 318 474 391L448 411L452 450Q383 412 318 431Z"/>
+<path fill="url(#sc)" d="M302 405Q343 418 400 467L372 493L336 482L310 495L260 419Z"/>
+<path fill="url(#sc)" d="M136 309Q256 345 373 314L391 398Q265 476 119 412Z"/>
+<path d="M138 357Q253 417 373 354M180 381L172 412M225 394L221 426M270 394L277 425M320 382L332 409M401 366L383 411M418 376L401 413M339 437L318 464" stroke="#ffdbaf" stroke-width="12" fill="none"/>
+<circle cx="337" cy="384" r="41" fill="url(#sc)"/>
+<path d="M337 361V406M317 373L357 395M317 395L357 373" stroke="#fff2d7" fill="none" stroke-width="8"/>
+</g>
+<g id="head">
+<use xlink:href="#ear"/><use xlink:href="#ear" transform="translate(512 0) scale(-1 1)"/>
+<path fill="url(#f)" d="M256 89Q327 84 378 133Q435 157 447 220L475 244L451 254L478 282Q428 338 350 335Q296 383 256 379Q216 383 162 335Q84 338 34 282L61 254L37 244L65 220Q77 157 134 133Q179 92 223 95L204 71L249 79L272 53Z"/>
+<path fill="url(#fur)" stroke="none" d="M45 282L82 262L54 245Q158 225 215 298Q256 269 297 298Q354 225 458 245L430 262L467 282Q418 334 348 329Q251 421 164 329Q96 334 45 282Z"/>
+<path d="M200 132Q159 138 135 169" stroke="#ffe895" stroke-width="12" fill="none"/>
+<g fill="#351d40" stroke="none"><ellipse cx="171" cy="234" rx="19" ry="25"/><ellipse cx="341" cy="234" rx="19" ry="25"/></g>
+<g fill="white" stroke="none"><circle cx="166" cy="225" r="7"/><circle cx="336" cy="225" r="7"/></g>
+<path d="M229 290Q256 277 283 290Q267 317 256 314Q245 317 229 290Z" fill="#351d40"/>
+<path d="M256 314Q244 341 224 321M256 314Q268 341 288 321" fill="none" stroke-width="7"/>
+<g fill="#ff856d" stroke="none"><ellipse cx="129" cy="270" rx="24" ry="10"/><ellipse cx="383" cy="270" rx="24" ry="10"/></g>
+<path fill="#e5f9ff" stroke-width="6" d="M277 88Q301 58 331 83Q367 77 373 110Q380 134 356 128L327 108Q285 117 277 88Z"/>
+<path d="M279 91Q310 105 337 94" stroke="#fff" stroke-width="9" fill="none"/>
+</g></g></svg>

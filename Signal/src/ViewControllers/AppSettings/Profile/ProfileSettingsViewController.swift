@@ -69,17 +69,17 @@ class ProfileSettingsViewController: OWSTableViewController2 {
     private let usesPhotoCover: Bool
     private lazy var profileCover = ProfilePhotoHeaderView()
     private var pickingCover = false
-    private var holidayBadge: HolidayBadge?
+    private var holidayBadges: [HolidayBadge] = []
 
     @objc private func refreshHolidayBadge(_ notification: Notification) {
-        holidayBadge = DependenciesBridge.shared.db.read { tx in
-            HolidayBadge.allCases.first { $0.received(in: tx) != nil }
+        holidayBadges = DependenciesBridge.shared.db.read { tx in
+            HolidayBadge.allCases.filter { $0.received(in: tx) != nil }
         }
         if usesPhotoCover { updateProfileCover() } else { updateTableContents() }
     }
 
-    private func showHolidayBadge() {
-        holidayBadge?.open(from: self)
+    private func showHolidayBadge(_ badge: HolidayBadge) {
+        badge.inspect(from: self, owned: true)
     }
     private var didLoadProfileCover = false
     private var coverAvatarData: Data?
@@ -191,8 +191,8 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                 .shouldShowUsernameLinkTooltip(tx: tx)
         }
 
-        holidayBadge = DependenciesBridge.shared.db.read { tx in
-            HolidayBadge.allCases.first { $0.received(in: tx) != nil }
+        holidayBadges = DependenciesBridge.shared.db.read { tx in
+            HolidayBadge.allCases.filter { $0.received(in: tx) != nil }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(refreshHolidayBadge(_:)), name: HolidayBadge.changed, object: nil)
         updateTableContents()
@@ -246,6 +246,19 @@ class ProfileSettingsViewController: OWSTableViewController2 {
             avatarSection.add(OWSTableItem(customCellBlock: { [weak self] in
                 self?.createChangeAvatarCell() ?? UITableViewCell()
             }, actionBlock: nil))
+            if !holidayBadges.isEmpty {
+                avatarSection.add(OWSTableItem(customCellBlock: { [weak self] in
+                    let cell = UITableViewCell()
+                    cell.selectionStyle = .none
+                    cell.backgroundColor = .clear
+                    let grid = WinterBadgeGrid(self?.holidayBadges ?? []) { [weak self] badge in
+                        self?.showHolidayBadge(badge)
+                    }
+                    cell.contentView.addSubview(grid)
+                    grid.autoPinEdgesToSuperviewMargins()
+                    return cell
+                }, actionBlock: nil))
+            }
             avatarSection.hasBackground = false
             contents.add(avatarSection)
         }
@@ -914,21 +927,6 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         cell.contentView.addSubview(badgedAvatarView)
         badgedAvatarView.autoPinHeightToSuperviewMargins()
         badgedAvatarView.autoHCenterInSuperview()
-        if let badge = holidayBadge {
-            let badgeButton = UIButton(type: .custom)
-            badgeButton.setImage(badge.image, for: .normal)
-            badgeButton.imageView?.contentMode = .scaleAspectFit
-            badgeButton.accessibilityLabel = "Whispelo 2027"
-            badgeButton.addAction(UIAction { [weak self] _ in self?.showHolidayBadge() }, for: .touchUpInside)
-            cell.contentView.addSubview(badgeButton)
-            badgeButton.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                badgeButton.widthAnchor.constraint(equalToConstant: 44),
-                badgeButton.heightAnchor.constraint(equalToConstant: 44),
-                badgeButton.centerXAnchor.constraint(equalTo: badgedAvatarView.leadingAnchor, constant: 5),
-                badgeButton.bottomAnchor.constraint(equalTo: badgedAvatarView.bottomAnchor),
-            ])
-        }
         return cell
     }
 
@@ -953,8 +951,8 @@ class ProfileSettingsViewController: OWSTableViewController2 {
             name: fullName ?? title,
             username: localUsernameState?.username,
             badge: badgeImage,
-            holidayBadge: holidayBadge,
-            openHolidayBadge: { [weak self] in self?.showHolidayBadge() },
+            holidayBadges: holidayBadges,
+            openHolidayBadge: { [weak self] badge in self?.showHolidayBadge(badge) },
             selectPhoto: { [weak self] in self?.chooseCoverPhoto() },
         ) { [weak self] in
             self?.presentAvatarSettingsView()

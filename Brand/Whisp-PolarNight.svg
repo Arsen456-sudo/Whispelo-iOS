@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512"><title>Whispelo · Полярна ніч</title>
+<defs>
+<radialGradient id="glass" cx=".4" cy=".36" r=".66"><stop stop-color="#ffffff"/><stop offset=".74" stop-color="#a6fff9"/><stop offset=".87" stop-color="#52d4fa"/><stop offset=".94" stop-color="#e2fffc"/><stop offset="1" stop-color="#4c78dc"/></radialGradient>
+<linearGradient id="night" x1=".5" x2=".5" y2="1"><stop stop-color="#10194e"/><stop offset=".48" stop-color="#2448a5"/><stop offset="1" stop-color="#6d97ff"/></linearGradient>
+<linearGradient id="a" x2=".16" y2="1"><stop stop-color="#16bfc1" stop-opacity="0"/><stop offset=".62" stop-color="#29dfd2"/><stop offset="1" stop-color="#a1ffd9"/></linearGradient>
+<linearGradient id="g" x2=".95" y2=".1"><stop stop-color="#b86532"/><stop offset=".2" stop-color="#ffe099"/><stop offset=".42" stop-color="#fffbd7"/><stop offset=".8" stop-color="#ffb351"/><stop offset="1" stop-color="#ffea9b"/></linearGradient>
+<linearGradient id="s" x2=".25" y2="1"><stop stop-color="#fff"/><stop offset=".6" stop-color="#b5eeff"/><stop offset="1" stop-color="#6495fc"/></linearGradient>
+<clipPath id="c"><circle cx="256" cy="218" r="182"/></clipPath>
+<g id="fir" stroke="#062853" stroke-width="7" stroke-linejoin="round">
+<path d="M0 -174L-46 -98L-25 -102L-66 -39L-40 -44L-83 19Q0 43 83 19L40 -44L66 -39L25 -102L46 -98Z" fill="#10778c"/>
+<path d="M0 -174L-46 -98Q-14 -100 -4 -116Q10 -98 46 -98Z M-29 -94L-66 -39Q-21 -42 0 -65Q19 -44 66 -39L32 -94Q8 -96 -5 -108Q-14 -96 -29 -94Z M-43 -35L-83 19Q-39 17 -4 -8Q33 16 83 19L42 -35Q17 -38 0 -55Q-14 -41 -43 -35Z" fill="url(#s)" stroke="none"/>
+</g>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+<circle cx="256" cy="218" r="204" fill="url(#glass)" stroke="#192869" stroke-width="9"/>
+<circle cx="256" cy="218" r="182" fill="url(#night)" stroke="#5478d2" stroke-width="5"/>
+<g clip-path="url(#c)">
+<path fill="url(#a)" d="M67 81L339 6L436 111C276 76 251 235 63 208Z"/>
+<path fill="url(#a)" d="M116 70L436 29L463 189C349 129 231 281 96 220Q245 246 260 142Z" opacity=".7"/>
+<path transform="translate(-42 -7)" fill="#fff6bc" d="M232 68A53 53 0 1 0 293 136A47 47 0 0 1 232 68Z"/>
+<path d="M48 284L160 184L247 266L352 169L486 296L409 424L102 410Z" fill="#4f65c0"/>
+<path fill="url(#s)" d="M100 239L160 184L215 236L171 215L159 238L137 220Z M280 235L352 169L428 241L365 202L361 229L339 209Z"/>
+<path d="M42 310Q139 257 239 304T477 281V426H41Z" fill="url(#s)"/>
+<use xlink:href="#fir" transform="translate(146 313) scale(.63)"/>
+<use xlink:href="#fir" transform="translate(375 302) scale(.73)"/>
+<use xlink:href="#fir" transform="translate(254 324) scale(.91)"/>
+<path d="M68 361Q186 316 315 350T452 307V431H68Z" fill="url(#s)"/>
+<path fill="#fff6a6" d="M254 139L262 157L282 159L267 173L272 193L254 182L236 193L240 173L225 159L246 157Z"/>
+<g fill="#fff"><circle cx="125" cy="173" r="5"/><circle cx="312" cy="92" r="6"/><circle cx="293" cy="207" r="5"/><circle cx="206" cy="289" r="6"/><circle cx="344" cy="148" r="4"/><circle cx="198" cy="195" r="4"/><circle cx="392" cy="237" r="5"/></g>
+</g>
+<path d="M90 172Q114 97 176 78" fill="none" stroke="white" stroke-width="14" opacity=".9"/>
+<path d="M393 113Q425 153 428 206" stroke="white" stroke-width="7" fill="none" opacity=".66"/>
+<path d="M123 389Q256 363 389 389L425 462Q260 514 87 462Z" fill="url(#g)" stroke="#2c205a" stroke-width="10"/>
+<path d="M122 406Q256 383 390 406L409 449Q256 486 103 449Z" fill="#243878"/>
+<path d="M121 425H391" stroke="#849ffa" stroke-width="5"/>
+<g fill="url(#g)" stroke="#29215f" stroke-width="6"><path d="M256 376L276 410L313 426L276 442L256 478L236 442L199 426L236 410Z"/><circle cx="157" cy="426" r="14"/><circle cx="355" cy="426" r="14"/></g>
+<path d="M256 403L274 426L256 450L238 426Z" fill="#12bdce"/>
+</g></svg>
