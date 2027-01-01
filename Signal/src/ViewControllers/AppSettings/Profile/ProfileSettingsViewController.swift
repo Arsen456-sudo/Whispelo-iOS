@@ -972,7 +972,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
 
     private func makeOverview(badgeImage: UIImage?) -> UIStackView {
         let stack = ProfilePhotoHeaderView.nameStack(fullName ?? title, badge: badgeImage)
-        if (localUsernameState?.username ?? "").isEmpty, let selected = WhispCloud.selected,
+        if let selected = WhispCloud.selected,
            let row = stack.arrangedSubviews.first as? UIStackView {
             let art = WinterBadgeArt(selected)
             art.autoSetDimensions(to: CGSize(square: 30))
@@ -991,12 +991,6 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
                 cell.selectionStyle = .none
                 var config = cell.defaultContentConfiguration()
-                if symbol == "at", let selected = WhispCloud.selected {
-                    let art = WinterBadgeArt(selected)
-                    art.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
-                    art.accessibilityLabel = selected.title
-                    cell.accessoryView = art
-                }
                 config.image = UIImage(systemName: symbol)
                 config.text = text
                 config.textProperties.numberOfLines = 0
@@ -1029,6 +1023,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
     }
 
     private func updateProfileCover() {
+        profileCover.setDecoration(isStandalone ? WhispCloud.selected : nil)
         let coverData = profileValues.coverPhotoData.currentValue
         let data = coverData ?? profileValues.avatarData.currentValue
         let backdropData = profileValues.coverBackdropData.currentValue

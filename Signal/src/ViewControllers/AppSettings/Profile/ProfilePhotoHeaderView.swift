@@ -72,7 +72,17 @@ final class ProfilePhotoHeaderView: UIView {
         backdrop.setPhoto(image, surroundings: surroundings)
     }
 
+    func setDecoration(_ badge: HolidayBadge?) {
+        guard backdrop.decoration.badge != badge else { return }
+        backdrop.setDecoration(badge)
+        superview?.setNeedsLayout()
+    }
+
     func updatePhoto(for thread: TSThread, force: Bool = false) {
+        let selected = HolidayBadge.accountID(for: thread).flatMap { id in
+            DependenciesBridge.shared.db.read { WhispCloud.snapshot($0, id: id)?.selected }
+        }
+        setDecoration(selected)
         let result = SSKEnvironment.shared.databaseStorageRef.read { tx -> (Data?, UIImage?)? in
             let manager = SSKEnvironment.shared.contactManagerImplRef
             let data: Data?
@@ -206,6 +216,9 @@ final class ProfilePhotoHeaderView: UIView {
         // Keep the header's measured size stable throughout the scroll gesture.
         photoHeight = min(size.width * 1.08, size.height * 0.64).rounded()
         identityTop = photoHeight - min(44, photoHeight * 0.12)
+        if backdrop.decoration.badge != nil {
+            identityTop = min(identityTop, insets.top + min(108, width * 0.28) + 40)
+        }
         let headerSize = CGSize(width: size.width, height: identityTop + contentHeight)
         let rowsHeight = max(0, table.contentSize.height - (table.tableHeaderView?.bounds.height ?? 0) - (table.tableFooterView?.bounds.height ?? 0))
         let footerSize = CGSize(width: size.width, height: max(insets.bottom, ceil(size.height - rowsHeight - contentHeight - insets.top + 48)))
@@ -268,7 +281,15 @@ private final class ProfilePhotoBackdropView: UIView {
     private var maskLength: CGFloat = 0
     private var identityTop: CGFloat = 0
     private(set) var isCompact = false
-    private let islandShade = CAShapeLayer()
+    let decoration = BadgeScene(frame: .zero)
+    private var photoStyle: UIUserInterfaceStyle = .unspecified
+    private var hasGeometry = false
+
+    func setDecoration(_ badge: HolidayBadge?) {
+        decoration.show(badge)
+        onContrastChange?(badge == nil ? photoStyle : .dark)
+        setNeedsLayout()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -276,6 +297,7 @@ private final class ProfilePhotoBackdropView: UIView {
         backgroundColor = .Signal.groupedBackground
         diffuse.contentMode = .scaleToFill
         addSubview(diffuse)
+        addSubview(decoration)
         for imageView in [softened, photoView] {
             imageView.clipsToBounds = true
             imageView.contentMode = .scaleAspectFill
@@ -284,8 +306,6 @@ private final class ProfilePhotoBackdropView: UIView {
         photoView.layer.mask = clearMask
         softened.layer.mask = softMask
         layer.addSublayer(statusFade)
-        islandShade.fillColor = UIColor.black.cgColor
-        layer.addSublayer(islandShade)
         let stops: [CGFloat] = [1, 0.98, 0.91, 0.72, 0.42, 0.16, 0.035, 0]
         for mask in [clearMask, softMask] {
             mask.colors = stops.map { UIColor.black.withAlphaComponent($0).cgColor }
@@ -301,7 +321,7 @@ private final class ProfilePhotoBackdropView: UIView {
         softened.image = nil
         diffuse.image = nil
         backgroundColor = image == nil ? .Signal.groupedBackground : .black
-        if image == nil { onContrastChange?(.unspecified) }
+        if image == nil && decoration.badge == nil { onContrastChange?(.unspecified) }
         setNeedsLayout()
         guard let image else { return }
         renderTask = Task { [weak self] in
@@ -309,7 +329,8 @@ private final class ProfilePhotoBackdropView: UIView {
                   !Task.isCancelled, let self else { return }
             self.diffuse.image = result.image
             self.softened.image = result.softened
-            self.onContrastChange?(result.isDark ? .dark : .light)
+            self.photoStyle = result.isDark ? .dark : .light
+            if self.decoration.badge == nil { self.onContrastChange?(self.photoStyle) }
             self.setNeedsLayout()
         }
     }
@@ -355,47 +376,46 @@ private final class ProfilePhotoBackdropView: UIView {
         let bottom = identityTop - offset - 12
         let base = min(108, bounds.width * 0.28)
         // Keep the expanded cover stable, then snap through a short reversible crop.
-        let travel = max(1, identityTop - edge - base - 12)
-        let phase = smooth((offset / travel - 0.24) / 0.46)
-        let morph = reduced ? (phase >= 0.5 ? CGFloat(1) : 0) : phase
-        let approach = smooth((edge + base + 24 - bottom) / (base + 24))
-        let diameter = base * (1 - 0.72 * approach) * (1 - 0.045 * sin(.pi * morph))
-        let side = width + (diameter - width) * morph
-        let height = length + (diameter - length) * morph
-        let y = imageFrame.minY + (bottom - diameter - imageFrame.minY) * morph
-        isCompact = morph > 0.5
-        photoView.frame = CGRect(x: bounds.midX - side / 2, y: y, width: side, height: height)
-        photoView.layer.cornerRadius = min(side, height) * smooth(morph / 0.84) / 2
+        let decorated = decoration.badge != nil
+        let previous = isCompact
+        let snap = min(88, max(32, (identityTop - edge - base) * 0.36))
+        isCompact = decorated ? offset > (previous ? -68 : -32) : offset > (previous ? snap * 0.42 : snap)
+        let morph: CGFloat = isCompact ? 1 : 0
+        let approach = smooth((edge + base + 36 - bottom) / (base + 36))
+        let diameter = base * (1 - (island ? 0.82 : 0.65) * approach)
+        // Let the actual circular crop recede under the safe area. Never draw a replica of the cutout.
+        let centerY = bottom - diameter / 2 - (island ? 14 * approach : 0)
+        let circle = CGRect(x: bounds.midX - diameter / 2, y: centerY - diameter / 2, width: diameter, height: diameter)
+        photoView.frame = isCompact ? circle : imageFrame
+        photoView.layer.cornerRadius = isCompact ? diameter / 2 : 0
         softened.frame = imageFrame
         softened.alpha = 1 - morph
-        softened.isHidden = morph >= 1
+        softened.isHidden = isCompact
         statusFade.opacity = Float(1 - morph)
-        islandShade.isHidden = true
-        photoView.alpha = 1 - smooth((edge + 32 - bottom) / 32)
-        // Tangent curves meet the same circle as the image. No separate moving orb.
-        if island, morph >= 1, bottom > edge {
-            let r = diameter / 2
-            let x = bounds.midX
-            let cy = photoView.frame.midY
-            let join = smooth((edge + 14 - photoView.frame.minY) / 22)
-            if join > 0 {
-                let cap = edge - 4
-                let half = r + 14 * join
-                let path = UIBezierPath()
-                path.move(to: CGPoint(x: x - half, y: cap))
-                path.addCurve(to: CGPoint(x: x - r, y: cy),
-                              controlPoint1: CGPoint(x: x - r, y: cap),
-                              controlPoint2: CGPoint(x: x - r, y: cy - max(0, cy - cap) * 0.45))
-                path.addArc(withCenter: CGPoint(x: x, y: cy), radius: r, startAngle: .pi, endAngle: 0, clockwise: false)
-                path.addCurve(to: CGPoint(x: x + half, y: cap),
-                              controlPoint1: CGPoint(x: x + r, y: cy - max(0, cy - cap) * 0.45),
-                              controlPoint2: CGPoint(x: x + r, y: cap))
-                path.close()
-                islandShade.path = path.cgPath
-                islandShade.opacity = Float(join * smooth((bottom - edge) / 10))
-                islandShade.isHidden = false
+        photoView.alpha = isCompact ? 1 - smooth((edge + 30 - bottom) / 30) : 1
+        decoration.frame = bounds
+        let oldAlpha = decoration.alpha
+        decoration.alpha = decorated ? morph : 0
+        if hasGeometry, !reduced, window != nil {
+            if oldAlpha != decoration.alpha {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = decoration.layer.presentation()?.opacity ?? Float(oldAlpha)
+                fade.toValue = decoration.alpha
+                fade.duration = 0.24
+                decoration.layer.add(fade, forKey: "theme")
+            }
+            if previous != isCompact {
+                let spring = CASpringAnimation(keyPath: "transform.scale")
+                spring.fromValue = isCompact ? 1.38 : 1.08
+                spring.toValue = 1
+                spring.mass = 0.7
+                spring.stiffness = 370
+                spring.damping = 19
+                spring.duration = spring.settlingDuration
+                photoView.layer.add(spring, forKey: "snap")
             }
         }
+        hasGeometry = true
         if morph >= 1 {
             photoView.layer.mask = nil
             return

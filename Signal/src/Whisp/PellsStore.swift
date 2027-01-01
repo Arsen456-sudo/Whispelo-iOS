@@ -35,16 +35,16 @@ extension HolidayBadge {
 
     var collection: Collection {
         switch self {
-        case .echo, .pulse, .orbit: return .whispelo
+        case .echo, .pulse, .orbit, .sonata, .aurora, .eclipse: return .whispelo
         default: return .winter
         }
     }
 
     var rarity: Rarity {
         switch self {
-        case .echo, .bell, .gift, .ginger, .skate, .mittens, .candle, .lantern: return .rare
-        case .pulse, .penguin, .cocoa, .snowman, .luna, .owl, .deer: return .exceptional
-        case .orbit, .firstStar, .polarNight, .fox, .crystal, .fir: return .epic
+        case .sonata, .echo, .bell, .gift, .ginger, .skate, .mittens, .candle, .lantern: return .rare
+        case .aurora, .pulse, .penguin, .cocoa, .snowman, .luna, .owl, .deer: return .exceptional
+        case .eclipse, .orbit, .firstStar, .polarNight, .fox, .crystal, .fir: return .epic
         }
     }
 }
@@ -69,6 +69,7 @@ enum PellsStore {
 
     static func start() {
         if listener == nil {
+            Task { _ = try? await WhispCloud.perform() }
             listener = Task {
                 for await update in StoreKit.Transaction.updates {
                     _ = await deliver(update)

@@ -141,6 +141,14 @@ class MemberActionSheet: OWSTableViewController2 {
             navigationItem.leftBarButtonItem = .closeButton { [weak self] in self?.closeProfile() }
         }
         updateTableContents()
+        if let id = HolidayBadge.accountID(for: thread) {
+            Task { [weak self] in
+                let old = DependenciesBridge.shared.db.read { WhispCloud.snapshot($0, id: id) }
+                guard let fresh = try? await WhispCloud.perform("profile", contact: id),
+                      fresh != old, let self, HolidayBadge.accountID(for: self.thread) == id else { return }
+                self.updateTableContents()
+            }
+        }
     }
 
     @objc private func photoVisibilityChanged(_ notification: Notification) {
@@ -216,6 +224,9 @@ class MemberActionSheet: OWSTableViewController2 {
             contents.add(topSpacerSection)
             section.headerViewEdgesRespectingLayoutMargins = []
             section.customHeaderView = identity
+        }
+        if WhispCloud.current?.isOwner == true, let id = HolidayBadge.accountID(for: thread) {
+            section.add(HolidayBadge.idRow(id))
         }
         contents.add(section)
 

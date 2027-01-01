@@ -55,7 +55,7 @@ extension ConversationSettingsViewController {
         }
 
         // Main section.
-        if let id = HolidayBadge.accountID(for: thread) {
+        if WhispCloud.current?.isOwner == true, let id = HolidayBadge.accountID(for: thread) {
             mainSection.add(HolidayBadge.idRow(id))
         }
         addDisappearingMessagesItemIfNecessary(to: mainSection)

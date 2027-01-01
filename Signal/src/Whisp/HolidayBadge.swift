@@ -24,7 +24,7 @@ enum HolidayBadge: String, CaseIterable {
     case mittens = "mittens"
     case candle = "candle"
     case deer = "deer"
-    case echo, pulse, orbit
+    case echo, pulse, orbit, sonata, aurora, eclipse
 
     var title: String {
         switch self {
@@ -46,6 +46,9 @@ enum HolidayBadge: String, CaseIterable {
         case .mittens: return "Рукавички"
         case .candle: return "Вогник"
         case .deer: return "Оленятко"
+        case .sonata: return "Соната"
+        case .aurora: return "Полярне сяйво"
+        case .eclipse: return "Затемнення"
         case .echo: return "Ехо"
         case .pulse: return "Пульс Whisp"
         case .orbit: return "Корона Whisp"
@@ -72,6 +75,9 @@ enum HolidayBadge: String, CaseIterable {
         case .mittens: return "WinterMittens"
         case .candle: return "WinterCandle"
         case .deer: return "WinterDeer"
+        case .sonata: return "WinterSonata"
+        case .aurora: return "WinterAurora"
+        case .eclipse: return "WinterEclipse"
         case .echo: return "WinterEcho"
         case .pulse: return "WinterPulse"
         case .orbit: return "WinterOrbit"
@@ -101,7 +107,11 @@ enum HolidayBadge: String, CaseIterable {
     func inspect(from presenter: UIViewController, owned: Bool) {
         guard presenter.presentedViewController == nil else { return }
         let date: Date? = owned ? DependenciesBridge.shared.db.read { self.received(in: $0) } : nil
-        presenter.present(HolidayBadgeSheet(badge: self, date: date, isNew: false), animated: true)
+        if owned, date != nil {
+            presenter.present(BadgeRevealController(self, celebrating: false), animated: true)
+        } else {
+            presenter.present(HolidayBadgeSheet(badge: self, date: date, isNew: false), animated: true)
+        }
     }
 
     @MainActor

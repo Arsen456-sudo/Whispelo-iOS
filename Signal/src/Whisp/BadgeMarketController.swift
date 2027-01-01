@@ -38,14 +38,11 @@ final class BadgeMarketController: UITableViewController {
         }
     }
 
-    @objc private func pair() {
-        guard WhispCloud.configured else {
-            OWSActionSheets.showErrorAlert(message: "Сервер ринку ще не підключено. Доступний локальний перегляд колекції.")
-            return
-        }
+    private func pair() {
+        sync()
         guard let code = WhispCloud.pairingCode() else { return }
-        let alert = UIAlertController(title: "Підключити пристрій", message: "Передайте адміністратору код і ID з профілю. Після підтвердження потягніть список вниз. Для показу бейджів сервер отримуватиме хеш ID вашого акаунта та відкритих профілів.\n\n" + code, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Скопіювати код", style: .default) { _ in UIPasteboard.general.string = code })
+        let alert = UIAlertController(title: "Перевірка пристрою", message: "Заявка надсилається автоматично. Для перевірки звірте з адміністратором останні 8 символів відбитка пристрою.\n\n" + String(code.suffix(8)), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Скопіювати відбиток", style: .default) { _ in UIPasteboard.general.string = code })
         alert.addAction(UIAlertAction(title: "Закрити", style: .cancel))
         present(alert, animated: true)
     }
@@ -84,8 +81,6 @@ final class BadgeMarketController: UITableViewController {
         bar.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 48)
         bar.directionalLayoutMargins = .init(top: 0, leading: 16, bottom: 0, trailing: 16)
         tableView.tableHeaderView = bar
-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "link"), style: .plain, target: self, action: #selector(pair))
-        navigationItem.rightBarButtonItem?.accessibilityLabel = "Підключити пристрій"
         refreshControl = UIRefreshControl()
         refreshControl?.addTarget(self, action: #selector(sync), for: .valueChanged)
         PellsStore.start()
@@ -124,7 +119,7 @@ final class BadgeMarketController: UITableViewController {
             var content = cell.defaultContentConfiguration()
             content.text = "\(PellsStore.balance) Pells"
             content.textProperties.font = .preferredFont(forTextStyle: .title2).bold()
-            content.secondaryText = WhispCloud.current == nil ? "Підключити пристрій" : "Поповнити баланс"
+            content.secondaryText = WhispCloud.current == nil ? "Оновити баланс" : "Поповнити баланс"
             content.secondaryTextProperties.color = .systemBlue
             content.image = UIImage(named: "Pells")
             content.imageProperties.maximumSize = CGSize(width: 58, height: 58)
@@ -188,7 +183,7 @@ final class BadgeMarketController: UITableViewController {
                     let action = isOwned ? (active ? "clear" : "equip") : "buy"
                     try await WhispCloud.perform(action, item: badge.rawValue, account: account)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    if !isOwned { badge.inspect(from: self, owned: true) }
+                    if !isOwned, self.viewIfLoaded?.window != nil { self.present(BadgeRevealController(badge), animated: true) }
                 } catch {
                     self.sync()
                     OWSActionSheets.showErrorAlert(message: error.localizedDescription)

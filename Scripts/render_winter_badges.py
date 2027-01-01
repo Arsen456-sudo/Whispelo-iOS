@@ -401,7 +401,29 @@ for i, (cx, cy) in enumerate([(77, 128), (435, 111), (398, 405), (132, 428)]):
     part(str(8 + i), cx, cy, r(3, [0, 360]), pop(2, i * 0.25), glow(2, i * 0.25))
 finish()
 
-for asset in ["Echo", "Pulse", "Orbit", "Pells"]:
+for name in ["Sonata", "Aurora", "Eclipse"]:
+    start(name, y(4, [0, -7, 0]))
+    if name == "Sonata":
+        part("0", 256, 256, sway(5, 3))
+        part("1", 256, 256, y(2, [0, -10, 0]), glow(3))
+        note = part("2", 256, 280, sway(2.6, 8), bounce(2.6))
+        part("3", 256, 256, glow(1.3), parent=note)
+    elif name == "Aurora":
+        part("0", 256, 256, sway(6, 2))
+        for i in range(19):
+            part(f"1.{i}", 92+i*18, 240, y(3, [0, -22, 0], i/19), glow(3, i/19))
+        part("2", 256, 256, sway(5, 5), glow(4))
+        part("3", 256, 256, y(5, [0, 5, 0]))
+    else:
+        part("0", 256, 256, r(30, [0, 360]))
+        part("1", 256, 256, s(3, [1, 1.035, 1]))
+        part("2", 256, 256, x(6, [0, 28, 0]), y(6, [0, 22, 0]))
+        part("3", 256, 256, sway(7, 16))
+    for i, (cx, cy) in enumerate([(100,118),(400,99),(442,318),(120,406)]):
+        part(str(i+4), cx, cy, pop(2.4, i/4), glow(2.4, i/4), r(5, [0,360]))
+    finish()
+
+for asset in ["Echo", "Pulse", "Orbit", "Sonata", "Aurora", "Eclipse", "Pells"]:
     name = "Pells" if asset == "Pells" else "Winter" + asset
     folder = assets / (name + ".imageset")
     folder.mkdir(exist_ok=True)

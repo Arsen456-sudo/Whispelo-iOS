@@ -5,6 +5,7 @@ import SignalServiceKit
 
 enum WhispCloud {
     struct Snapshot: Codable, Equatable {
+        let isOwner: Bool?
         let revision: Int
         let balance: Int?
         let storeToken: UUID?
@@ -22,7 +23,7 @@ enum WhispCloud {
         case pair, funds, revoked, missing, invalid
         var errorDescription: String? {
             switch self {
-            case .pair: return "Адміністратор ще не підтвердив цей пристрій. Скопіюйте код у меню ринку."
+            case .pair: return "Баланс доступний після підтвердження пристрою власником ринку. Потягніть список вниз для оновлення."
             case .funds: return "Недостатньо Pells. Оновіть баланс."
             case .revoked, .missing: return "Бейдж більше не доступний для цього акаунта."
             case .invalid: return "Не вдалося оновити ринок. Перевірте підключення та спробуйте ще раз."
@@ -49,8 +50,7 @@ enum WhispCloud {
            let date = KeyValueStore(collection: "Whispelo.HolidayBadges.v1").getDate(id + "." + badge.rawValue, transaction: tx) {
             return date
         }
-        guard badge.collection == .winter, profile(id) == "X1TmaYBG8xpjydbp7lslMin4wotvR1PpuxKEpfISttc=" else { return nil }
-        return Date(timeIntervalSince1970: 1798760850)
+        return nil
     }
 
     @MainActor static var current: Snapshot? {
@@ -80,7 +80,7 @@ enum WhispCloud {
             guard let me = HolidayBadge.localAccountID(tx) else { return nil }
             let key = "device." + me
             let token = cache.getString(key, transaction: tx) ?? (UUID().uuidString + UUID().uuidString)
-            cache.setString(token, key: key, transaction: tx)
+            if cache.getString(key, transaction: tx) == nil { cache.setString(token, key: key, transaction: tx) }
             return SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
         }
     }
@@ -89,6 +89,13 @@ enum WhispCloud {
     static func perform(_ action: String = "sync", item: String? = nil, contact: String? = nil, account: UUID? = nil) async throws -> Snapshot {
         guard configured else { throw Failure.invalid }
         let db = DependenciesBridge.shared.db
+        if action == "sync" {
+            let hasToken = db.read { tx -> Bool in
+                guard let id = HolidayBadge.localAccountID(tx) else { return false }
+                return cache.getString("device." + id, transaction: tx) != nil
+            }
+            if !hasToken { _ = pairingCode() }
+        }
         guard let (me, token) = db.read(block: { tx -> (String, String)? in
             guard let me = HolidayBadge.localAccountID(tx),
                   let token = cache.getString("device." + me, transaction: tx) else { return nil }
