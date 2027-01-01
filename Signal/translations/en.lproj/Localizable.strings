@@ -2120,7 +2120,7 @@
 "CHAT_COLOR_SETTINGS_DELETE_ALERT_TITLE" = "Delete Color";
 
 /* Title for the chat color settings view. */
-"CHAT_COLOR_SETTINGS_TITLE" = "Chat Color";
+"CHAT_COLOR_SETTINGS_TITLE" = "Message Color";
 
 /* Title for the 'edit chat color confirm alert' in the chat color settings view. */
 "CHAT_COLOR_SETTINGS_UPDATE_ALERT_ALERT_TITLE" = "Edit Color";
@@ -9482,10 +9482,10 @@
 "SETTINGS_APPEARANCE_APP_ICON" = "App Icon";
 
 /* The title for the theme section in the appearance settings. */
-"SETTINGS_APPEARANCE_THEME_TITLE" = "Theme";
+"SETTINGS_APPEARANCE_THEME_TITLE" = "App Theme";
 
 /* The title for the appearance settings. */
-"SETTINGS_APPEARANCE_TITLE" = "Appearance";
+"SETTINGS_APPEARANCE_TITLE" = "Personalization";
 
 /* Format string for the default 'Note' sound. Embeds the system {{sound name}}. */
 "SETTINGS_AUDIO_DEFAULT_TONE_LABEL_FORMAT" = "%@ (default)";
@@ -12073,4 +12073,4 @@
 "CHAT_DEMO_WINTER_15" = "Shall we look at tickets this weekend?";
 "CHAT_DEMO_WINTER_16" = "Sure, and we can plan our route today.";
 "ICON_PICKER_APPLIED" = "Applied";
-"APPEARANCE_SNOW" = "Snow in chats and menus";
+"APPEARANCE_SNOW" = "Snow";

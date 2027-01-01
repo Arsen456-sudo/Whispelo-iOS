@@ -40,20 +40,23 @@ public class WallpaperStore {
 
     // MARK: - Getters & Setters
 
-    public func setBuiltIn(_ wallpaper: Wallpaper, for thread: TSThread? = nil) async throws {
+    public func setBuiltIn(_ wallpaper: Wallpaper, for thread: TSThread? = nil, dimInDarkMode: Bool? = nil) async throws {
         owsAssertDebug(wallpaper != .photo)
 
-        try await _set(wallpaper, for: thread)
+        try await _set(wallpaper, for: thread, dimInDarkMode: dimInDarkMode)
     }
 
-    public func setPhoto(_ photo: UIImage, for thread: TSThread? = nil) async throws {
-        try await _set(.photo, photo: photo, for: thread)
+    public func setPhoto(_ photo: UIImage, for thread: TSThread? = nil, dimInDarkMode: Bool? = nil) async throws {
+        try await _set(.photo, photo: photo, for: thread, dimInDarkMode: dimInDarkMode)
     }
 
-    private func _set(_ wallpaper: Wallpaper?, photo: UIImage? = nil, for thread: TSThread?) async throws {
+    private func _set(_ wallpaper: Wallpaper?, photo: UIImage? = nil, for thread: TSThread?, dimInDarkMode: Bool?) async throws {
         owsAssertDebug(photo == nil || wallpaper == .photo)
 
         let onInsert = { [self] (tx: DBWriteTransaction) -> Void in
+            if let dimInDarkMode {
+                self.dimmingStore.writeValue(dimInDarkMode, forKey: Self.persistenceKey(for: thread?.uniqueId), tx: tx)
+            }
             self.setWallpaperType(wallpaper, for: thread?.uniqueId, tx: tx)
         }
 

@@ -33,7 +33,13 @@ public class ColorOrGradientSwatchView: ManualLayoutViewWithLayer {
 
     private let shapeMode: ShapeMode
 
-    private let themeMode: ColorOrGradientThemeMode
+    private var themeMode: ColorOrGradientThemeMode
+
+    public func setPreviewThemeMode(_ mode: ColorOrGradientThemeMode) {
+        themeMode = mode
+        state = nil
+        configure()
+    }
 
     private let gradientLayer = CAGradientLayer()
 

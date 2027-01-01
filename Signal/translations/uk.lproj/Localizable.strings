@@ -2120,7 +2120,7 @@
 "CHAT_COLOR_SETTINGS_DELETE_ALERT_TITLE" = "Скинути колір";
 
 /* Title for the chat color settings view. */
-"CHAT_COLOR_SETTINGS_TITLE" = "Колір чату";
+"CHAT_COLOR_SETTINGS_TITLE" = "Колір повідомлень";
 
 /* Title for the 'edit chat color confirm alert' in the chat color settings view. */
 "CHAT_COLOR_SETTINGS_UPDATE_ALERT_ALERT_TITLE" = "Змінити колір";
@@ -9407,7 +9407,7 @@
 "SESSION_SWITCHOVER_EVENT" = "Номер %1$@ належить користувачеві %2$@";
 
 /* Title for the wallpaper choose from photos option */
-"SET_WALLPAPER_CHOOSE_PHOTO" = "Обрати з фотографій";
+"SET_WALLPAPER_CHOOSE_PHOTO" = "Обрати з фото";
 
 /* Title for the wallpaper presets section */
 "SET_WALLPAPER_PRESETS" = "Готові шпалери";
@@ -9482,10 +9482,10 @@
 "SETTINGS_APPEARANCE_APP_ICON" = "Значок застосунку";
 
 /* The title for the theme section in the appearance settings. */
-"SETTINGS_APPEARANCE_THEME_TITLE" = "Тема";
+"SETTINGS_APPEARANCE_THEME_TITLE" = "Тема застосунку";
 
 /* The title for the appearance settings. */
-"SETTINGS_APPEARANCE_TITLE" = "Вигляд";
+"SETTINGS_APPEARANCE_TITLE" = "Персоналізація";
 
 /* Format string for the default 'Note' sound. Embeds the system {{sound name}}. */
 "SETTINGS_AUDIO_DEFAULT_TONE_LABEL_FORMAT" = "%1$@ (типово)";
@@ -11945,7 +11945,7 @@
 "WALLPAPER_SETTINGS_CLEAR_WALLPAPER_CHAT_CONFIRMATION" = "Скинути шпалери для цього чату?";
 
 /* Dim wallpaper action in wallpaper settings view. */
-"WALLPAPER_SETTINGS_DIM_WALLPAPER" = "Темна тема зменшує яскравість шпалер";
+"WALLPAPER_SETTINGS_DIM_WALLPAPER" = "Темна тема затемнює шпалери";
 
 /* An error indicating to the user that we failed to clear the wallpaper. */
 "WALLPAPER_SETTINGS_FAILED_TO_CLEAR" = "Шпалери не вдалося скинути. Спробуйте зробити це пізніше й зв'яжіться зі службою підтримки, якщо помилка не зникне.";
@@ -12073,4 +12073,4 @@
 "CHAT_DEMO_WINTER_15" = "На вихідних подивимося квитки?";
 "CHAT_DEMO_WINTER_16" = "Так, а сьогодні можемо вибрати маршрут.";
 "ICON_PICKER_APPLIED" = "Застосовано";
-"APPEARANCE_SNOW" = "Сніг у чатах і меню";
+"APPEARANCE_SNOW" = "Сніг";

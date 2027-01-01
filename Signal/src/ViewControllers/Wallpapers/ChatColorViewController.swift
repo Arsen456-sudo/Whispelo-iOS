@@ -110,16 +110,14 @@ class ChatColorViewController: OWSTableViewController2 {
     }
 
     private func colorGrid(_ colors: [ChatColorSetting]) -> UIView {
-        let available = max(1, tableViewContentWidth - 2 * Self.cellHInnerMargin)
-        let columns = max(1, min(8, Int((available + 8) / 60)))
+        let columns = 3
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 12
         for start in stride(from: 0, to: colors.count, by: columns) {
             let row = UIStackView()
             row.distribution = .fillEqually
-            row.spacing = 8
-            row.autoSetDimension(.height, toSize: 52)
+            row.spacing = 12
             for index in start..<(start + columns) {
                 if index < colors.count {
                     row.addArrangedSubview(colorButton(colors[index]))
@@ -128,6 +126,10 @@ class ChatColorViewController: OWSTableViewController2 {
                 }
             }
             grid.addArrangedSubview(row)
+            let size = row.heightAnchor.constraint(equalTo: row.arrangedSubviews[0].widthAnchor)
+            size.priority = .defaultHigh
+            size.isActive = true
+            row.heightAnchor.constraint(lessThanOrEqualToConstant: 116).isActive = true
         }
         return grid
     }
@@ -138,20 +140,19 @@ class ChatColorViewController: OWSTableViewController2 {
         let selected = choice == currentSetting
         button.accessibilityLabel = color.asValue.asChatUIElementTintColor().accessibilityName
         button.accessibilityTraits = selected ? [.button, .selected] : .button
-        let ring = UIView()
+        let ring = SwatchRing()
         ring.isUserInteractionEnabled = false
         ring.accessibilityElementsHidden = true
-        ring.layer.cornerRadius = 26
         ring.layer.borderWidth = selected ? 2 : 0
         ring.layer.borderColor = UIColor.Signal.label.resolvedColor(with: traitCollection).cgColor
         button.addSubview(ring)
-        ring.autoSetDimensions(to: .square(52))
+        ring.heightAnchor.constraint(equalTo: button.heightAnchor).isActive = true
+        ring.widthAnchor.constraint(equalTo: ring.heightAnchor).isActive = true
         ring.autoCenterInSuperview()
 
         let sample = ColorOrGradientSwatchView(setting: color, shapeMode: .circle)
         ring.addSubview(sample)
-        sample.autoSetDimensions(to: .square(44))
-        sample.autoCenterInSuperview()
+        sample.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(top: 5, left: 5, bottom: 5, right: 5))
         if case .custom(let key, let value) = choice {
             let edit = UIAction(title: CommonStrings.editButton, image: UIImage(systemName: "pencil")) { [weak self] _ in
                 self?.showCustomColorView(valueMode: .editExisting(key: key, value: value))
@@ -286,5 +287,12 @@ class ChatColorViewController: OWSTableViewController2 {
             )
         }
         currentSetting = newValue
+    }
+}
+
+private final class SwatchRing: UIView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.width / 2
     }
 }

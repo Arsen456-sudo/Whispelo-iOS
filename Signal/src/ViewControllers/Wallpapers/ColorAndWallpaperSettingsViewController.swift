@@ -6,7 +6,7 @@
 public import SignalServiceKit
 public import SignalUI
 
-public class ColorAndWallpaperSettingsViewController: OWSViewController {
+public class ColorAndWallpaperSettingsViewController: OWSViewController, PreviewWallpaperDelegate {
     let thread: TSThread?
     public init(thread: TSThread? = nil) {
         self.thread = thread
@@ -28,6 +28,8 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
     }
 
     var showsAllWallpapers: Bool { false }
+    var isPersonalization: Bool { false }
+    var photoPickerCard: UIButton? { nil }
 
     let scroll = UIScrollView()
     let sections = UIStackView()
@@ -83,7 +85,6 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         let paper = OWSLocalizedString("CHAT_TOOL_WALLPAPER", comment: "Chat wallpaper menu.")
         if showsAllWallpapers {
             title = paper
-            configurePhotoPicker()
         } else {
             addHeading(paper, link: CommonStrings.seeAllButton) { [weak self] in
                 self?.showWallpapers()
@@ -91,7 +92,7 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         }
         sections.addArrangedSubview(grid)
         sections.setCustomSpacing(24, after: grid)
-        if !showsAllWallpapers {
+        if !showsAllWallpapers && !isPersonalization {
             let color = OWSLocalizedString("CHAT_TOOL_COLOR", comment: "Chat color menu.")
             addHeading(color, symbol: "slider.horizontal.3") { [weak self] in self?.showColors() }
             configureColors()
@@ -99,9 +100,22 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         refreshAppearance()
     }
 
-    func configurePhotoPicker() {}
+    func showPreview(_ mode: PreviewWallpaperViewController.Mode) {
+        guard presentedViewController == nil else { return }
+        let preview = PreviewWallpaperViewController(mode: mode, thread: thread, delegate: self)
+        presentFullScreen(UINavigationController(rootViewController: preview), animated: true)
+    }
 
-    func openPreset(_ paper: Wallpaper) {}
+    func previewWallpaperDidCancel(_ vc: PreviewWallpaperViewController) {
+        vc.dismiss(animated: true)
+    }
+
+    func previewWallpaperDidComplete(_ vc: PreviewWallpaperViewController) {
+        vc.dismiss(animated: true) { [weak self] in
+            guard let self, self.showsAllWallpapers, self.navigationController?.topViewController === self else { return }
+            self.navigationController?.popViewController(animated: true)
+        }
+    }
 
     private func showWallpapers() {
         navigationController?.pushViewController(SetWallpaperViewController(thread: thread), animated: true)
@@ -120,9 +134,14 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         row.spacing = 8
         if let action {
             let button = UIButton(type: .system)
-            var config = UIButton.Configuration.tinted()
+            var config: UIButton.Configuration
+            if #available(iOS 26, *), link != nil {
+                config = .glass()
+            } else {
+                config = .tinted()
+                config.baseBackgroundColor = .secondaryLabel
+            }
             config.cornerStyle = .capsule
-            config.baseBackgroundColor = .secondaryLabel
             config.baseForegroundColor = .label
             config.imagePadding = 4
             config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
@@ -227,23 +246,13 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
         }
     }
 
-    private func showColors() {
+    func showColors() {
         guard presentedViewController == nil else { return }
         let picker = SSKEnvironment.shared.databaseStorageRef.read { tx in
             ChatColorViewController.load(thread: thread, tx: tx)
         }
         picker.navigationItem.largeTitleDisplayMode = .never
-        picker.navigationItem.rightBarButtonItem = .doneButton(dismissingFrom: picker)
-        let navigation = OWSNavigationController(rootViewController: picker)
-        navigation.modalPresentationStyle = .pageSheet
-        if let sheet = navigation.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            sheet.largestUndimmedDetentIdentifier = .medium
-            sheet.prefersGrabberVisible = true
-            sheet.prefersEdgeAttachedInCompactHeight = true
-            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
-        }
-        present(navigation, animated: true)
+        navigationController?.pushViewController(picker, animated: true)
     }
 
     override public func viewDidLayoutSubviews() {
@@ -293,19 +302,27 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
                 }
                 return (paper, builder, color, paper == current)
             }
-            let custom: [ChatColorSetting] = showsAllWallpapers ? [] : store.chatColorSettingStore.fetchCustomValues(tx: tx).map {
+            let custom: [ChatColorSetting] = (showsAllWallpapers || isPersonalization) ? [] : store.chatColorSettingStore.fetchCustomValues(tx: tx).map {
                 ChatColorSetting.custom($0.key, $0.value)
             }
             return (store.chatColorSettingStore.chatColorSetting(for: thread, tx: tx), cards, custom)
         }
-        navigationItem.rightBarButtonItem = makeOptionsMenu()
+        if !isPersonalization && !showsAllWallpapers {
+            navigationItem.rightBarButtonItem = makeOptionsMenu()
+        }
         grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for start in stride(from: 0, to: previews.count, by: 3) {
+        let photoCard = photoPickerCard
+        let offset = photoCard == nil ? 0 : 1
+        for start in stride(from: 0, to: previews.count + offset, by: 3) {
             let row = UIStackView()
             row.spacing = 12
             row.distribution = .fillEqually
             grid.addArrangedSubview(row)
-            for (paper, builder, color, selected) in previews.dropFirst(start).prefix(3) {
+            if start == 0, let photoCard {
+                photoCard.removeFromSuperview()
+                row.addArrangedSubview(photoCard)
+            }
+            for (paper, builder, color, selected) in previews.dropFirst(max(0, start - offset)).prefix(3 - row.arrangedSubviews.count) {
                 let card = ChatStyleCard(builder: builder, color: color, selected: selected, dim: isDimmed)
                 if paper == .photo {
                     card.accessibilityLabel = OWSLocalizedString("CHAT_MENU_PHOTO", comment: "Photo wallpaper.")
@@ -316,8 +333,12 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
                 }
                 card.addAction(UIAction { [weak self] _ in
                     guard let self else { return }
-                    if self.showsAllWallpapers, let paper {
-                        self.openPreset(paper)
+                    if self.showsAllWallpapers || self.isPersonalization {
+                        if case .customPhoto(let image, _)? = builder {
+                            self.showPreview(.photo(selectedPhoto: image))
+                        } else if let paper, paper != .photo {
+                            self.showPreview(.preset(selectedWallpaper: paper))
+                        }
                     } else if let paper, !selected {
                         self.chooseWallpaper(paper)
                     } else {
@@ -328,7 +349,7 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController {
             }
             while row.arrangedSubviews.count < 3 { row.addArrangedSubview(UIView()) }
         }
-        guard !showsAllWallpapers else { return }
+        guard !showsAllWallpapers, !isPersonalization else { return }
         let previous = swatches.first(where: { $0.1.accessibilityTraits.contains(.selected) })?.0
         let changed = swatches.isEmpty || customChoices != custom ||
             customChoices.map(\.constantColor) != custom.map(\.constantColor)

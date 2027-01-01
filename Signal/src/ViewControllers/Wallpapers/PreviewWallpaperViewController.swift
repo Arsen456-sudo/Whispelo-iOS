@@ -6,6 +6,7 @@
 import SignalServiceKit
 import SignalUI
 
+@MainActor
 protocol PreviewWallpaperDelegate: AnyObject {
     func previewWallpaperDidCancel(_ vc: PreviewWallpaperViewController)
     func previewWallpaperDidComplete(_ vc: PreviewWallpaperViewController)
@@ -38,6 +39,10 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         return viewController
     }()
 
+    private let dimPanel = UIVisualEffectView()
+    private let dimSwitch = UISwitch()
+    private var initialDimming = false
+    private var sampleColor: ColorOrGradientSetting?
     private let sample = UIStackView()
 
     init(mode: Mode, thread: TSThread? = nil, delegate: PreviewWallpaperDelegate) {
@@ -88,6 +93,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         sample.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(sample)
 
+        installDimmingControl()
         blurButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(blurButton)
 
@@ -97,10 +103,64 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             sample.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
 
             blurButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            blurButton.bottomAnchor.constraint(equalTo: view.layoutMarginsGuide.bottomAnchor, constant: -24),
+            blurButton.bottomAnchor.constraint(equalTo: dimPanel.topAnchor, constant: -12),
         ])
 
         modeDidChange()
+    }
+
+    private func installDimmingControl() {
+        dimSwitch.isOn = SSKEnvironment.shared.databaseStorageRef.read { tx in
+            DependenciesBridge.shared.wallpaperStore.fetchDimInDarkModeForRendering(for: thread?.uniqueId, tx: tx)
+        }
+        initialDimming = dimSwitch.isOn
+        let effect: UIVisualEffect
+        if #available(iOS 26, *) {
+            effect = UIGlassEffect(style: .regular)
+        } else {
+            effect = UIBlurEffect(style: .systemMaterial)
+        }
+        dimPanel.effect = effect
+        dimPanel.layer.cornerRadius = 24
+        dimPanel.layer.cornerCurve = .continuous
+        dimPanel.clipsToBounds = true
+        dimPanel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(dimPanel)
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.text = OWSLocalizedString("WALLPAPER_SETTINGS_DIM_WALLPAPER", comment: "Dim wallpaper in dark mode")
+        label.isAccessibilityElement = false
+        dimSwitch.accessibilityLabel = label.text
+        dimSwitch.setContentCompressionResistancePriority(.required, for: .horizontal)
+        dimSwitch.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            switch self.mode {
+            case .photo: self.standalonePage?.refreshDimming()
+            case .preset: self.currentPage?.refreshDimming()
+            }
+            if let color = self.sampleColor { self.updateSample(color: color) }
+        }, for: .valueChanged)
+        let row = UIStackView(arrangedSubviews: [label, dimSwitch])
+        row.alignment = .center
+        row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        dimPanel.contentView.addSubview(row)
+        let safe = view.safeAreaLayoutGuide
+        let width = dimPanel.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -32)
+        width.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            dimPanel.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            dimPanel.widthAnchor.constraint(lessThanOrEqualToConstant: 500),
+            dimPanel.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -32),
+            width,
+            dimPanel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
+            row.leadingAnchor.constraint(equalTo: dimPanel.contentView.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: dimPanel.contentView.trailingAnchor, constant: -16),
+            row.topAnchor.constraint(equalTo: dimPanel.contentView.topAnchor, constant: 12),
+            row.bottomAnchor.constraint(equalTo: dimPanel.contentView.bottomAnchor, constant: -12),
+        ])
     }
 
     private func setCurrentWallpaperAndDismiss() {
@@ -125,12 +185,13 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         navigationItem.rightBarButtonItem?.isEnabled = false
         navigationItem.leftBarButtonItem?.isEnabled = false
         view.isUserInteractionEnabled = false
+        let dim: Bool? = dimSwitch.isOn == initialDimming ? nil : dimSwitch.isOn
         Task { [weak self, thread] in
             do {
                 if let croppedAndScaledPhoto {
-                    try await DependenciesBridge.shared.wallpaperStore.setPhoto(croppedAndScaledPhoto, for: thread)
+                    try await DependenciesBridge.shared.wallpaperStore.setPhoto(croppedAndScaledPhoto, for: thread, dimInDarkMode: dim)
                 } else if let preset {
-                    try await DependenciesBridge.shared.wallpaperStore.setBuiltIn(preset, for: thread)
+                    try await DependenciesBridge.shared.wallpaperStore.setBuiltIn(preset, for: thread, dimInDarkMode: dim)
                 }
             } catch {
                 Logger.warn("Failed to set wallpaper: \(error)")
@@ -154,7 +215,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             owsAssertDebug(self.standalonePage == nil)
             resolvedWallpaper = .photo
 
-            let standalonePage = WallpaperPage(wallpaper: resolvedWallpaper, thread: thread, photo: selectedPhoto)
+            let standalonePage = WallpaperPage(wallpaper: resolvedWallpaper, dimSwitch: dimSwitch, photo: selectedPhoto)
             addChild(standalonePage)
             view.insertSubview(standalonePage.view, at: 0)
             standalonePage.view.translatesAutoresizingMaskIntoConstraints = false
@@ -194,7 +255,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
                 pageViewController.didMove(toParent: self)
             }
             if currentPage?.wallpaper != selectedWallpaper {
-                currentPage = WallpaperPage(wallpaper: selectedWallpaper, thread: thread)
+                currentPage = WallpaperPage(wallpaper: selectedWallpaper, dimSwitch: dimSwitch)
             }
 
             blurButton.isHidden = true
@@ -208,6 +269,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             )
         }
 
+        sampleColor = chatColor
         updateSample(color: chatColor)
 
         if #available(iOS 26, *) {
@@ -246,9 +308,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
             )
         }
 
-        let dim = SSKEnvironment.shared.databaseStorageRef.read { tx in
-            DependenciesBridge.shared.wallpaperStore.fetchDimInDarkModeForRendering(for: thread?.uniqueId, tx: tx)
-        }
+        let dim = dimSwitch.isOn
         sample.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (text, outgoing) in [(incomingText, false), (outgoingText, true)] {
             let row = UIView()
@@ -294,7 +354,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         guard let page = viewController as? WallpaperPage, page.wallpaper != .photo else { return nil }
         return WallpaperPage(
             wallpaper: wallpaper(before: page.wallpaper),
-            thread: thread,
+            dimSwitch: dimSwitch,
         )
     }
 
@@ -305,7 +365,7 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
         guard let page = viewController as? WallpaperPage, page.wallpaper != .photo else { return nil }
         return WallpaperPage(
             wallpaper: wallpaper(after: page.wallpaper),
-            thread: thread,
+            dimSwitch: dimSwitch,
         )
     }
 
@@ -363,16 +423,16 @@ class PreviewWallpaperViewController: OWSViewController, UIPageViewControllerDat
 private class WallpaperPage: UIViewController, UIScrollViewDelegate {
 
     let wallpaper: Wallpaper
-    private let thread: TSThread?
+    private weak var dimSwitch: UISwitch?
     private let photo: UIImage?
 
     init(
         wallpaper: Wallpaper,
-        thread: TSThread?,
+        dimSwitch: UISwitch,
         photo: UIImage? = nil,
     ) {
         self.wallpaper = wallpaper
-        self.thread = thread
+        self.dimSwitch = dimSwitch
         self.photo = photo
 
         super.init(nibName: nil, bundle: nil)
@@ -405,16 +465,10 @@ private class WallpaperPage: UIViewController, UIScrollViewDelegate {
         rootView.backgroundColor = .black
         view = rootView
 
-        let shouldDimInDarkTheme = SSKEnvironment.shared.databaseStorageRef.read { transaction in
-            DependenciesBridge.shared.wallpaperStore.fetchDimInDarkModeForRendering(
-                for: thread?.uniqueId,
-                tx: transaction,
-            )
-        }
         let wallpaperView = Wallpaper.viewBuilder(
             for: wallpaper,
             customPhoto: { photo },
-            shouldDimInDarkTheme: shouldDimInDarkTheme,
+            shouldDimInDarkTheme: true,
         )?.build()
         guard let wallpaperView else {
             owsFailDebug("Failed to create photo wallpaper view")
@@ -483,6 +537,20 @@ private class WallpaperPage: UIViewController, UIScrollViewDelegate {
 
         self.wallpaperView = wallpaperView
         self.wallpaperPreviewView = wallpaperPreviewView
+        refreshDimming()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refreshDimming()
+    }
+
+    func refreshDimming() {
+        let dim = dimSwitch?.isOn ?? true
+        wallpaperView?.dimmingView?.isHidden = !dim
+        if let swatch = wallpaperView?.contentView as? ColorOrGradientSwatchView {
+            swatch.setPreviewThemeMode(dim ? .auto : .alwaysLight)
+        }
     }
 
     private func updatePhoto() {
