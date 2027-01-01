@@ -47,12 +47,13 @@ final class ChatListFolderPickerView: UIView, UIContextMenuInteractionDelegate {
     private lazy var titleView = HomeSegmentedTitleView(control: segmentedControl, controlHeight: Self.controlHeight)
     private var widthConstraint: NSLayoutConstraint!
     private var minimumSegmentWidth: CGFloat = 0
+    private var segmentWidths: [CGFloat] = []
     private var needsToRevealSelection = false
     private var lastAvailableWidth: CGFloat = 0
     private var tabs = [ChatListFolderPickerState.Tab]()
     private var unreadCountsByChatFolder = [UUID: UInt]()
 
-    init() {
+    init(filterTitles: [String]? = nil, onSelect: ((Int) -> Void)? = nil) {
         super.init(frame: .zero)
 
         let container = UIView()
@@ -100,9 +101,17 @@ final class ChatListFolderPickerView: UIView, UIContextMenuInteractionDelegate {
             guard let self, let tab = self.tabs[safe: self.segmentedControl.selectedSegmentIndex] else { return }
             self.needsToRevealSelection = true
             self.setNeedsLayout()
+            onSelect?(self.segmentedControl.selectedSegmentIndex)
             self.didSelectFolder?(tab.chatFolderId)
         }, for: .valueChanged)
-        segmentedControl.addInteraction(UIContextMenuInteraction(delegate: self))
+        if let filterTitles, !filterTitles.isEmpty {
+            tabs = filterTitles.map { .init(chatFolderId: UUID(), name: $0) }
+            segmentedControl.apportionsSegmentWidthsByContent = true
+            measureSegments()
+            segmentedControl.selectedSegmentIndex = 0
+        } else {
+            segmentedControl.addInteraction(UIContextMenuInteraction(delegate: self))
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -123,7 +132,9 @@ final class ChatListFolderPickerView: UIView, UIContextMenuInteractionDelegate {
                 scrollView.contentOffset.x = -inset.left
             }
         }
-        let controlWidth = max(available, min(available, minimumSegmentWidth) * CGFloat(tabs.count))
+        let proportional = segmentedControl.apportionsSegmentWidthsByContent
+        let contentWidth = proportional ? segmentWidths.reduce(0, +) : min(available, minimumSegmentWidth) * CGFloat(tabs.count)
+        let controlWidth = max(available, contentWidth)
         let width = controlWidth + 2 * Self.barSideInset
         if widthConstraint.constant != width {
             widthConstraint.constant = width
@@ -138,6 +149,14 @@ final class ChatListFolderPickerView: UIView, UIContextMenuInteractionDelegate {
         scrollView.layoutIfNeeded()
         let selectedIndex = segmentedControl.selectedSegmentIndex
         guard tabs.indices.contains(selectedIndex) else { return }
+        if proportional, contentWidth > available, segmentWidths.indices.contains(selectedIndex) {
+            let prefix = segmentWidths.prefix(selectedIndex).reduce(0, +)
+            let width = segmentWidths[selectedIndex]
+            let x = segmentedControl.effectiveUserInterfaceLayoutDirection == .rightToLeft ? contentWidth - prefix - width : prefix
+            let rect = CGRect(x: x, y: 0, width: width, height: Self.controlHeight)
+            scrollView.scrollRectToVisible(segmentedControl.convert(rect, to: scrollView), animated: !UIAccessibility.isReduceMotionEnabled)
+            return
+        }
         let segmentWidth = segmentedControl.bounds.width / CGFloat(tabs.count)
         guard segmentWidth > 0 else {
             needsToRevealSelection = true
@@ -178,6 +197,7 @@ final class ChatListFolderPickerView: UIView, UIContextMenuInteractionDelegate {
     private func measureSegments() {
         let font = UIFont.preferredFont(forTextStyle: .subheadline)
         minimumSegmentWidth = 0
+        segmentWidths.removeAll(keepingCapacity: true)
         for (index, tab) in tabs.enumerated() {
             let count = unreadCountsByChatFolder[tab.chatFolderId, default: 0]
             let title = count > 0 ? "\(tab.name) \(count.formatted())" : tab.name
@@ -187,6 +207,7 @@ final class ChatListFolderPickerView: UIView, UIContextMenuInteractionDelegate {
                 segmentedControl.setTitle(title, forSegmentAt: index)
             }
             let textWidth = (title as NSString).size(withAttributes: [.font: font]).width
+            segmentWidths.append(max(44, textWidth.rounded(.up) + 20))
             minimumSegmentWidth = max(minimumSegmentWidth, textWidth.rounded(.up) + 26)
         }
     }

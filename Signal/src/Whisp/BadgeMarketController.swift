@@ -12,12 +12,11 @@ final class BadgeMarketController: UITableViewController {
 
     private var syncTask: Task<Void, Never>?
     private var status: String?
-    private let filter = UISegmentedControl(items: ["Усі", "Рідкісні", "Надрідкісні", "Епічні"])
 
-    @objc private func applyFilter() {
+    private func applyFilter(_ index: Int) {
         let choices: [HolidayBadge.Rarity?] = [nil, .rare, .exceptional, .epic]
-        guard choices.indices.contains(filter.selectedSegmentIndex) else { return }
-        let selection = choices[filter.selectedSegmentIndex]
+        guard choices.indices.contains(index) else { return }
+        let selection = choices[index]
         let next = Dictionary(grouping: HolidayBadge.allCases.filter { selection == nil || $0.rarity == selection }, by: \.collection)
         var removed: [IndexPath] = []
         var added: [IndexPath] = []
@@ -79,12 +78,11 @@ final class BadgeMarketController: UITableViewController {
         tableView.rowHeight = UITableView.automaticDimension
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: PellsStore.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: HolidayBadge.changed, object: nil)
-        let bar = UIView(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 56))
-        filter.selectedSegmentIndex = 0
-        filter.apportionsSegmentWidthsByContent = true
-        filter.addTarget(self, action: #selector(applyFilter), for: .valueChanged)
-        bar.addSubview(filter)
-        filter.autoPinEdgesToSuperviewMargins()
+        let bar = ChatListFolderPickerView(filterTitles: ["Усі", "Рідкісні", "Надрідкісні", "Епічні"]) { [weak self] index in
+            self?.applyFilter(index)
+        }
+        bar.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 48)
+        bar.directionalLayoutMargins = .init(top: 0, leading: 16, bottom: 0, trailing: 16)
         tableView.tableHeaderView = bar
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "link"), style: .plain, target: self, action: #selector(pair))
         navigationItem.rightBarButtonItem?.accessibilityLabel = "Підключити пристрій"
