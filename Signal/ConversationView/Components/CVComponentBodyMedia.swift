@@ -364,6 +364,7 @@ class CVComponentBodyMedia: CVComponentBase, CVComponent {
             maxWidth: maxWidth,
             minWidth: minWidth,
             items: self.items,
+            fillWidth: conversationStyle.usesPlainMessages && !isBorderless,
             measurementBuilder: measurementBuilder,
         )
         let albumInfo = albumSize.asManualSubviewInfo

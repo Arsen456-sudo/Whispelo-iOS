@@ -114,6 +114,27 @@ final class WinterBadgeArt: UIView {
             }
         }
 
+        if badge.rarity == .epic {
+            let orbit = CALayer()
+            orbit.frame = scene.bounds
+            scene.addSublayer(orbit)
+            for index in 0..<5 {
+                let angle = CGFloat(index) * 2 * .pi / 5
+                let point = CAShapeLayer()
+                let star = UIBezierPath()
+                star.move(to: CGPoint(x: 0, y: -17))
+                star.addQuadCurve(to: CGPoint(x: 13, y: 0), controlPoint: .zero)
+                star.addQuadCurve(to: CGPoint(x: 0, y: 17), controlPoint: .zero)
+                star.addQuadCurve(to: CGPoint(x: -13, y: 0), controlPoint: .zero)
+                star.addQuadCurve(to: CGPoint(x: 0, y: -17), controlPoint: .zero)
+                point.path = star.cgPath
+                point.fillColor = UIColor(red: 1, green: 0.89, blue: 0.52, alpha: 1).cgColor
+                point.position = CGPoint(x: 256 + cos(angle) * 222, y: 256 + sin(angle) * 222)
+                orbit.addSublayer(point)
+                animate(point, "transform.scale", [0, 1.15, 0.35, 0, 0], 2.9, phase: Double(index) / 5)
+            }
+            animate(orbit, "transform.rotation.z", [0, 2 * Double.pi], 16, linear: true)
+        }
         switch badge {
         case .firstStar:
             for (i, point) in [CGPoint(x: 256, y: 40), CGPoint(x: 152, y: 126), CGPoint(x: 380, y: 142), CGPoint(x: 321, y: 375)].enumerated() {

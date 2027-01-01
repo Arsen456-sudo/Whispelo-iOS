@@ -96,7 +96,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         holidayBadges = DependenciesBridge.shared.db.read { tx in
             HolidayBadge.allCases.filter { $0.received(in: tx) != nil }
         }
-        if usesPhotoCover { updateProfileCover() } else { updateTableContents() }
+        updateTableContents()
     }
 
     private func showHolidayBadge(_ badge: HolidayBadge) {
@@ -288,6 +288,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                 }, actionBlock: nil))
                 contents.add(section)
             }
+            addProfileDetails(to: contents)
             self.contents = contents
             return
         }
@@ -976,13 +977,48 @@ class ProfileSettingsViewController: OWSTableViewController2 {
     }
 
     private func makeOverview(badgeImage: UIImage?) -> UIStackView {
-        ProfilePhotoHeaderView.overview(
-            name: fullName ?? title,
-            phone: phoneNumber,
-            username: localUsernameState?.username,
-            badge: badgeImage,
-            badges: holidayBadges,
-        ) { [weak self] badge in self?.showHolidayBadge(badge) }
+        ProfilePhotoHeaderView.nameStack(fullName ?? title, badge: badgeImage)
+    }
+
+    private func addProfileDetails(to contents: OWSTableContents) {
+        let info = OWSTableSection()
+        info.customHeaderHeight = 18
+        var hasRows = false
+        func add(_ symbol: String, _ text: String) {
+            hasRows = true
+            info.add(OWSTableItem(customCellBlock: {
+                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+                cell.selectionStyle = .none
+                var config = cell.defaultContentConfiguration()
+                config.image = UIImage(systemName: symbol)
+                config.text = text
+                config.textProperties.numberOfLines = 0
+                cell.contentConfiguration = config
+                return cell
+            }, actionBlock: nil))
+        }
+        if let phoneNumber, !phoneNumber.isEmpty {
+            add("phone", PhoneNumber.bestEffortFormatPartialUserSpecifiedTextToLookLikeAPhoneNumber(phoneNumber))
+        }
+        if let handle = localUsernameState?.username, !handle.isEmpty {
+            add("at", handle.hasPrefix("@") ? handle : "@" + handle)
+        }
+        if hasRows { contents.add(info) }
+        guard !holidayBadges.isEmpty else { return }
+        let badges = holidayBadges
+        let collection = OWSTableSection()
+        collection.hasBackground = false
+        collection.customHeaderHeight = 16
+        collection.add(OWSTableItem(customCellBlock: { [weak self] in
+            let cell = UITableViewCell()
+            cell.selectionStyle = .none
+            cell.backgroundColor = .clear
+            let grid = WinterBadgeGrid(badges) { [weak self] badge in self?.showHolidayBadge(badge) }
+            cell.contentView.addSubview(grid)
+            grid.autoPinEdgesToSuperviewEdges()
+            return cell
+        }, actionBlock: nil))
+        contents.add(collection)
     }
 
     private func updateProfileCover() {

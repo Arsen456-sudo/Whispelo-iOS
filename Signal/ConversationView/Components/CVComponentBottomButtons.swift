@@ -60,19 +60,21 @@ class CVComponentBottomButtons: CVComponentBase, CVComponent {
         let stackView = componentView.stackView
         stackView.reset()
         stackView.configure(
-            config: Self.stackConfig(isHorizontal: isHorizontal),
+            config: stackConfig(isHorizontal: isHorizontal),
             cellMeasurement: cellMeasurement,
             measurementKey: Self.measurementKey_stackView,
             subviews: subviews,
         )
     }
 
-    private static func stackConfig(isHorizontal: Bool) -> CVStackViewConfig {
+    private func stackConfig(isHorizontal: Bool) -> CVStackViewConfig {
         CVStackViewConfig(
             axis: isHorizontal ? .horizontal : .vertical,
             alignment: .fill,
             spacing: Self.buttonSpacing,
-            layoutMargins: .init(top: 6, leading: 12, bottom: 12, trailing: 12),
+            layoutMargins: conversationStyle.usesPlainMessages
+                ? .init(top: 8, leading: 0, bottom: 8, trailing: 0)
+                : .init(top: 6, leading: 12, bottom: 12, trailing: 12),
         )
     }
 
@@ -85,7 +87,7 @@ class CVComponentBottomButtons: CVComponentBase, CVComponent {
     func measure(maxWidth: CGFloat, measurementBuilder: CVCellMeasurement.Builder) -> CGSize {
         owsAssertDebug(maxWidth > 0)
 
-        let contentWidth = max(0, maxWidth - Self.stackConfig(isHorizontal: true).layoutMargins.totalWidth)
+        let contentWidth = max(0, maxWidth - stackConfig(isHorizontal: true).layoutMargins.totalWidth)
         let totalSpacing = Self.buttonSpacing * CGFloat(max(0, actions.count - 1))
         let horizontalButtonWidth = max(0, contentWidth - totalSpacing) / CGFloat(max(1, actions.count))
         let isHorizontal = actions.allSatisfy { action in
@@ -99,7 +101,7 @@ class CVComponentBottomButtons: CVComponentBase, CVComponent {
             subviewInfos.append(subviewSize.asManualSubviewInfo)
         }
         let stackMeasurement = ManualStackView.measure(
-            config: Self.stackConfig(isHorizontal: isHorizontal),
+            config: stackConfig(isHorizontal: isHorizontal),
             measurementBuilder: measurementBuilder,
             measurementKey: Self.measurementKey_stackView,
             subviewInfos: subviewInfos,

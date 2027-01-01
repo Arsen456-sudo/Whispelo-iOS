@@ -253,6 +253,7 @@ class CVMediaAlbumView: ManualStackViewWithLayer {
         maxWidth: CGFloat,
         minWidth: CGFloat,
         items: [CVMediaAlbumItem],
+        fillWidth: Bool = false,
         measurementBuilder: CVCellMeasurement.Builder,
     ) -> CGSize {
 
@@ -278,6 +279,7 @@ class CVMediaAlbumView: ManualStackViewWithLayer {
             minWidth: minWidth,
             maxWidth: maxWidth,
             items: items,
+            fillWidth: fillWidth,
         )
 
         measurementBuilder.setObject(
@@ -434,6 +436,7 @@ class CVMediaAlbumView: ManualStackViewWithLayer {
         minWidth: CGFloat,
         maxWidth: CGFloat,
         items: [CVMediaAlbumItem],
+        fillWidth: Bool,
     ) -> ImageArrangement {
 
         let itemCount = itemsToDisplay(forItems: items).count
@@ -476,6 +479,9 @@ class CVMediaAlbumView: ManualStackViewWithLayer {
                 owsAssertDebug(minAspectRatio <= maxAspectRatio)
                 contentAspectRatio = contentAspectRatio.clamp(minAspectRatio, maxAspectRatio)
 
+                if fillWidth {
+                    return CGSize(width: maxWidth, height: (maxWidth / contentAspectRatio).rounded())
+                }
                 let maxMediaWidth: CGFloat = maxWidth
                 let maxMediaHeight: CGFloat = maxWidth
                 var mediaWidth: CGFloat = maxMediaHeight * contentAspectRatio

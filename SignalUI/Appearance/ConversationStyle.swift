@@ -167,7 +167,7 @@ public struct ConversationStyle {
         // in the bottom margin either.
         textInsetBottomBelowBodyText = max(0, round(baseFontOffset - abs(messageTextFont.descender) - messageTextFont.leading))
 
-        textInsetHorizontal = 12
+        textInsetHorizontal = usesPlainMessages ? 0 : 12
 
         lastTextLineAxis = CGFloat(round(baseFontOffset + messageTextFont.capHeight * 0.5))
 
@@ -180,15 +180,15 @@ public struct ConversationStyle {
         if thread.isGroupThread {
             maxMessageWidth -= (CGFloat(ConversationStyle.groupMessageAvatarSizeClass.size.width) + Self.messageStackSpacing)
         }
-        self.maxMessageWidth = maxMessageWidth
+        self.maxMessageWidth = usesPlainMessages ? max(0, contentWidth) : maxMessageWidth
 
         // This upper bound should have no effect in portrait orientation.
         // It limits body media size in landscape.
         let kMaxBodyMediaSize: CGFloat = 350
-        maxMediaMessageWidth = floor(min(maxMessageWidth, kMaxBodyMediaSize))
+        maxMediaMessageWidth = usesPlainMessages ? self.maxMessageWidth : floor(min(maxMessageWidth, kMaxBodyMediaSize))
 
         let kMaxAudioMessageWidth: CGFloat = 244
-        maxAudioMessageWidth = floor(min(maxMessageWidth, kMaxAudioMessageWidth))
+        maxAudioMessageWidth = usesPlainMessages ? self.maxMessageWidth : floor(min(maxMessageWidth, kMaxAudioMessageWidth))
 
         self.isStandaloneRenderItem = isStandaloneRenderItem
     }

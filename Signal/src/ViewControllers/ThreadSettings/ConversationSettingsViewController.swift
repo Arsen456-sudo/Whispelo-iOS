@@ -518,7 +518,7 @@ class ConversationSettingsViewController: OWSTableViewController2, BadgeCollecti
     }
 
     func showColorAndWallpaperSettingsView() {
-        let vc = ColorAndWallpaperSettingsViewController(thread: thread)
+        let vc = AppearanceSettingsTableViewController(thread: thread)
         navigationController?.pushViewController(vc, animated: true)
     }
 

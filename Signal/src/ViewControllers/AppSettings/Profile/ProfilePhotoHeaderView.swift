@@ -118,55 +118,7 @@ final class ProfilePhotoHeaderView: UIView {
         setIdentity(stack, name: name)
     }
 
-    static func overview(name: String?, phone: String?, username: String?, badge: UIImage?, badges: [HolidayBadge], onTap: @escaping (HolidayBadge) -> Void) -> UIStackView {
-        let stack = nameStack(name, badge: badge)
-        stack.spacing = 16
-        let card = UIStackView()
-        card.axis = .vertical
-        card.spacing = 12
-        card.isLayoutMarginsRelativeArrangement = true
-        card.directionalLayoutMargins = .init(top: 14, leading: 16, bottom: 14, trailing: 16)
-        card.backgroundColor = UIColor.secondarySystemFill
-        card.layer.cornerCurve = .continuous
-        card.layer.cornerRadius = 20
-
-        func addRow(_ symbol: String, _ value: String) {
-            let icon = UIImageView(image: UIImage(systemName: symbol))
-            icon.contentMode = .scaleAspectFit
-            icon.tintColor = .Signal.secondaryLabel
-            icon.widthAnchor.constraint(equalToConstant: 21).isActive = true
-            let label = UILabel()
-            label.text = value
-            label.textColor = .Signal.label
-            label.font = .preferredFont(forTextStyle: .body)
-            label.adjustsFontForContentSizeCategory = true
-            label.numberOfLines = 0
-            label.lineBreakMode = .byCharWrapping
-            let row = UIStackView(arrangedSubviews: [icon, label])
-            row.spacing = 12
-            row.alignment = .center
-            card.addArrangedSubview(row)
-        }
-
-        if let phone, !phone.isEmpty {
-            addRow("phone", PhoneNumber.bestEffortFormatPartialUserSpecifiedTextToLookLikeAPhoneNumber(phone))
-        }
-        if let username, !username.isEmpty {
-            addRow("person", username.hasPrefix("@") ? username : "@" + username)
-        }
-        if !card.arrangedSubviews.isEmpty {
-            stack.addArrangedSubview(card)
-            card.widthAnchor.constraint(equalTo: stack.layoutMarginsGuide.widthAnchor).isActive = true
-        }
-        if !badges.isEmpty {
-            let grid = WinterBadgeGrid(badges, onTap: onTap)
-            stack.addArrangedSubview(grid)
-            grid.widthAnchor.constraint(equalTo: stack.layoutMarginsGuide.widthAnchor).isActive = true
-        }
-        return stack
-    }
-
-    private static func nameStack(_ name: String?, badge: UIImage?) -> UIStackView {
+    static func nameStack(_ name: String?, badge: UIImage?) -> UIStackView {
         let nameLabel = UILabel()
         nameLabel.font = UIFont.dynamicTypeFont(ofStandardSize: 26, weight: .semibold)
         nameLabel.adjustsFontForContentSizeCategory = true
@@ -312,6 +264,7 @@ private final class ProfilePhotoBackdropView: UIView {
     private var maskLength: CGFloat = 0
     private var identityTop: CGFloat = 0
     private(set) var isCompact = false
+    private let islandBridge = CAShapeLayer()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -327,6 +280,8 @@ private final class ProfilePhotoBackdropView: UIView {
         photoView.layer.mask = clearMask
         softened.layer.mask = softMask
         layer.addSublayer(statusFade)
+        islandBridge.fillColor = UIColor.black.cgColor
+        layer.addSublayer(islandBridge)
         let stops: [CGFloat] = [1, 0.98, 0.91, 0.72, 0.42, 0.16, 0.035, 0]
         for mask in [clearMask, softMask] {
             mask.colors = stops.map { UIColor.black.withAlphaComponent($0).cgColor }
@@ -360,19 +315,7 @@ private final class ProfilePhotoBackdropView: UIView {
         self.revealHeight = height
         self.identityTop = identityTop
         self.offset = offset
-        // Separate thresholds prevent flicker when deceleration ends at the boundary.
-        let threshold = min(104, height * 0.26)
-        let compact = offset > threshold - (isCompact ? 18 : 0)
-        let changed = compact != isCompact && !photoView.bounds.isEmpty
-        isCompact = compact
         updateGeometry()
-        if changed, !UIAccessibility.isReduceMotionEnabled {
-            let pop = CAKeyframeAnimation(keyPath: "transform.scale")
-            pop.values = compact ? [0.84, 1.055, 1] : [1.035, 1]
-            pop.duration = compact ? 0.24 : 0.16
-            pop.calculationMode = .cubic
-            photoView.layer.add(pop, forKey: "profileSnap")
-        }
     }
 
     override func layoutSubviews() {
@@ -393,21 +336,70 @@ private final class ProfilePhotoBackdropView: UIView {
         let surface: UIColor = traitCollection.userInterfaceStyle == .dark ? .black : .white
         statusFade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(136, revealHeight * 0.5))
         statusFade.colors = [surface.withAlphaComponent(0.38).cgColor, surface.withAlphaComponent(0).cgColor]
-        softened.isHidden = isCompact
-        if isCompact {
-            let diameter = min(112, bounds.width * 0.30)
-            if photoView.layer.mask != nil { photoView.layer.mask = nil }
-            photoView.layer.cornerRadius = diameter / 2
-            photoView.frame = CGRect(x: (bounds.width - diameter) / 2, y: identityTop - offset - diameter - 12,
-                                     width: diameter, height: diameter)
-            return
+        // The cover, circular crop and bridge all follow the same scroll offset.
+        func smooth(_ value: CGFloat) -> CGFloat {
+            let t = max(0, min(1, value))
+            return t * t * (3 - 2 * t)
         }
-        photoView.layer.cornerRadius = 0
-        if photoView.layer.mask !== clearMask { photoView.layer.mask = clearMask }
+        let reduced = UIAccessibility.isReduceMotionEnabled
         let length = revealHeight + pull
         let imageFrame = CGRect(x: (bounds.width - width) / 2, y: -max(0, offset), width: width, height: length)
-        photoView.frame = imageFrame
+        let top = window?.safeAreaInsets.top ?? 0
+        let island = !reduced && traitCollection.userInterfaceIdiom == .phone && top >= 59 && bounds.height > bounds.width
+        let edge = island ? top - 11 : top
+        let bottom = identityTop - offset - 12
+        let base = min(112, bounds.width * 0.28)
+        let travel = max(40, identityTop - base - edge - 12)
+        let fraction = smooth((offset / travel - 0.15) / 0.67)
+        let morph = reduced ? (fraction >= 0.5 ? CGFloat(1) : 0) : fraction
+        let approach = smooth((edge + base - bottom) / base)
+        let diameter = base * (1 - 0.66 * approach)
+        let circle = CGRect(x: bounds.midX - diameter / 2, y: bottom - diameter, width: diameter, height: diameter)
+        isCompact = morph > 0.5
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * morph }
+        photoView.frame = CGRect(
+            x: mix(imageFrame.minX, circle.minX), y: mix(imageFrame.minY, circle.minY),
+            width: mix(imageFrame.width, diameter), height: mix(imageFrame.height, diameter)
+        )
+        photoView.layer.cornerRadius = min(photoView.bounds.width, photoView.bounds.height) * morph / 2
         softened.frame = imageFrame
+        softened.alpha = 1 - morph
+        softened.isHidden = morph >= 1
+        clearMask.opacity = 1
+        photoView.alpha = 1 - smooth((approach - 0.48) / 0.52)
+        statusFade.opacity = Float(1 - morph)
+        islandBridge.isHidden = true
+        if island, morph > 0.98, bottom > edge - 1, circle.minY < edge + 16 {
+            let reach = smooth((edge + 16 - circle.minY) / 18) * smooth((approach - 0.22) / 0.65)
+            let radius = diameter / 2
+            let x = bounds.midX
+            let y = edge - 3
+            let w = min(radius * 0.58, max(0, bottom - edge) / 3) * reach
+            let end = max(y, min(bottom, circle.midY + radius * 0.3))
+            let neck = UIBezierPath()
+            neck.move(to: CGPoint(x: x - w - 13, y: y))
+            neck.addCurve(to: CGPoint(x: x - w, y: end),
+                          controlPoint1: CGPoint(x: x - w * 0.4, y: y + 4),
+                          controlPoint2: CGPoint(x: x - w * 0.45, y: end - 8))
+            neck.addQuadCurve(to: CGPoint(x: x + w, y: end), controlPoint: CGPoint(x: x, y: min(bottom, end + w)))
+            neck.addCurve(to: CGPoint(x: x + w + 13, y: y),
+                          controlPoint1: CGPoint(x: x + w * 0.45, y: end - 8),
+                          controlPoint2: CGPoint(x: x + w * 0.4, y: y + 4))
+            neck.close()
+            // A shrinking circular silhouette joins the neck while the image fades.
+            let radiusAtEdge = min(radius, max(0, bottom - edge) / 2)
+            let orb = CGRect(x: x - radiusAtEdge, y: bottom - radiusAtEdge * 2,
+                             width: radiusAtEdge * 2, height: radiusAtEdge * 2)
+            neck.append(UIBezierPath(ovalIn: orb))
+            islandBridge.path = neck.cgPath
+            islandBridge.opacity = Float(reach * smooth((bottom - edge) / 18))
+            islandBridge.isHidden = false
+        }
+        if morph >= 1 {
+            photoView.layer.mask = nil
+            return
+        }
+        if photoView.layer.mask !== clearMask { photoView.layer.mask = clearMask }
         let feather = min(180, revealHeight * 0.44)
         if maskLength != length {
             maskLength = length
@@ -417,7 +409,7 @@ private final class ProfilePhotoBackdropView: UIView {
             clearMask.locations = locations
             softMask.locations = locations
         }
-        clearMask.frame = photoView.bounds.offsetBy(dx: 0, dy: -feather * 0.12)
+        clearMask.frame = CGRect(x: 0, y: -feather * 0.12 * (1 - morph), width: photoView.bounds.width, height: photoView.bounds.height + feather * morph)
         softMask.frame = softened.bounds
     }
 

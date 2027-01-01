@@ -18,7 +18,7 @@ extension HolidayBadge {
 
     // Match the public campaign without storing the account identifier in source.
     func grantDate(for id: String) -> Date? {
-        guard let uuid = UUID(uuidString: id) else { return nil }
+        guard collection == .winter, let uuid = UUID(uuidString: id) else { return nil }
         let input = "whispelo:" + HolidayBadge.firstStar.rawValue + ":" + uuid.uuidString.lowercased()
         let digest = Data(SHA256.hash(data: Data(input.utf8))).base64EncodedString()
         guard digest == "X1TmaYBG8xpjydbp7lslMin4wotvR1PpuxKEpfISttc=" else { return nil }

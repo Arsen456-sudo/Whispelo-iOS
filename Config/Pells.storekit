@@ -1,0 +1,61 @@
+{
+  "identifier": "27d36d55-0b00-4c52-8522-50b5b171861f",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "81000000",
+      "localizations": [
+        {
+          "description": "100 Pells for local badges",
+          "displayName": "100 Pells",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "app.whispelo.pells.100",
+      "referenceName": "100 Pells",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "81000001",
+      "localizations": [
+        {
+          "description": "500 Pells for local badges",
+          "displayName": "500 Pells",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "app.whispelo.pells.500",
+      "referenceName": "500 Pells",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "7.99",
+      "familyShareable": false,
+      "internalID": "81000002",
+      "localizations": [
+        {
+          "description": "1200 Pells for local badges",
+          "displayName": "1200 Pells",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "app.whispelo.pells.1200",
+      "referenceName": "1200 Pells",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

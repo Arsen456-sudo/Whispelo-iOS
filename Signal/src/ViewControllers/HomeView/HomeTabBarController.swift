@@ -350,6 +350,7 @@ class HomeTabBarController: UITabBarController, UINavigationControllerDelegate, 
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PellsStore.start()
 
         delegate = self
 

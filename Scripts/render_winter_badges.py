@@ -348,6 +348,84 @@ part("12.1", 224, 339, x(2, [0, 34, 0]), parent=h)
 finish()
 
 
+# Messenger collection. The layered SVGs also provide the static accessible variants.
+start("Echo", sway(3, 5), bounce(2))
+part("0-1 4", 256, 256)
+part("2", 153, 265, r(3, [0, 360]))
+part("3", 359, 265, r(3, [0, 360]))
+for i in range(5):
+    part(
+        str(i + 5),
+        222 + 17 * i,
+        265,
+        t("transform.scale.y", 1, [1, 0.25, 1.05, 0.52, 1], i * 0.17),
+    )
+part("10", 80, 80, sway(2, 12), y(2, [8, -13, 8]))
+part("11", 434, 94, pop(2))
+part("12", 474, 146, pop(2, 0.35))
+finish()
+
+start("Pulse", sway(2, 9), y(1, [0, -12, 0]))
+part("0", 256, 224)
+for i in range(4):
+    part(
+        "1." + str(i) + " 1.4." + str(i),
+        256,
+        390,
+        t("transform.scale.y", 1, [1, 0.3, 0.84, 0.58, 1], i * 0.16),
+    )
+part("2", 256, 300, s(1, [1, 0.94, 1]))
+part("3", 256, 267, blink(3), x(3, [0, 10, 0, -10, 0]))
+part("4", 256, 298, glow(2))
+part("5", 256, 283, pop(1))
+part("6", 256, 262, s(1, [1, 1.05, 1]))
+part("7", 256, 128, y(1, [3, -11, 3]), s(1, [1, 0.86, 1]))
+part("8", 256, 415, pop(1), glow(1))
+part("9", 92, 126, pop(2))
+part("10", 415, 369, pop(2, 0.4))
+finish()
+
+start("Orbit", sway(6, 4))
+part("0", 256, 271, r(6, [0, 360]))
+part("1", 146, 297, sway(2, 10))
+part("2", 366, 297, sway(2, -10))
+h = part("3.0", 256, 278, y(2, [0, -12, 0]), sway(3, 5))
+part("3.1", 256, 275, blink(3), x(3, [-6, 6, -6]), parent=h)
+part("3.2", 256, 301, glow(2), parent=h)
+part("3.3", 256, 289, pop(2), parent=h)
+crown = part("4", 256, 175, sway(3, 7), y(2, [0, -13, 0]))
+part("5", 256, 122, pop(2), parent=crown)
+part("6", 256, 427, s(3, [1, 0.91, 1]))
+part("7", 256, 427, s(1.5, [1, 0.85, 1]), sway(3, 9))
+for i, (cx, cy) in enumerate([(77, 128), (435, 111), (398, 405), (132, 428)]):
+    part(str(8 + i), cx, cy, r(3, [0, 360]), pop(2, i * 0.25), glow(2, i * 0.25))
+finish()
+
+for asset in ["Echo", "Pulse", "Orbit", "Pells"]:
+    name = "Pells" if asset == "Pells" else "Winter" + asset
+    folder = assets / (name + ".imageset")
+    folder.mkdir(exist_ok=True)
+    source = (root / "Brand" / ("Whisp-" + asset + ".svg")).read_text(encoding="utf8")
+    (folder / (name + ".png")).write_bytes(
+        resvg_py.svg_to_bytes(
+            svg_string=source, width=512, height=512, skip_system_fonts=True
+        )
+    )
+    (folder / "Contents.json").write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"filename": name + ".png", "idiom": "universal", "scale": "1x"}
+                ],
+                "info": {"author": "xcode", "version": 1},
+                "properties": {"template-rendering-intent": "original"},
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
 def export(name, data):
     folder = assets / (name + ".dataset")
     folder.mkdir(exist_ok=True)

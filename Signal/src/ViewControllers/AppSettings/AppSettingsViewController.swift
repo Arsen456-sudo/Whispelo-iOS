@@ -128,6 +128,13 @@ class AppSettingsViewController: OWSTableViewController2, HomeTabViewController 
             },
         ))
         section2.add(.disclosureItem(
+            icon: .profileBadges,
+            withText: BadgeMarketController.marketTitle,
+            actionBlock: { [weak self] in
+                self?.navigationController?.pushViewController(BadgeMarketController(style: .insetGrouped), animated: true)
+            },
+        ))
+        section2.add(.disclosureItem(
             icon: .settingsChats,
             withText: OWSLocalizedString("SETTINGS_CHATS", comment: "Title for the 'chats' link in settings."),
             actionBlock: { [weak self] in

@@ -36,11 +36,16 @@ final class AppearanceSettingsTableViewController: ColorAndWallpaperSettingsView
         }
     }
 
-    private let groups: [[Item]] = [[.chats, .color, .icon, .theme], [.snow, .resetColor, .resetWallpaper]]
+    private var groups: [[Item]] {
+        thread == nil
+            ? [[.chats, .color, .icon, .theme], [.snow, .resetColor, .resetWallpaper]]
+            : [[.color], [.resetColor, .resetWallpaper]]
+    }
     private let menu = UITableView(frame: .zero, style: .insetGrouped)
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        guard thread == nil else { return }
         title = OWSLocalizedString("SETTINGS_APPEARANCE_TITLE", comment: "Personalization")
     }
 
@@ -58,7 +63,7 @@ final class AppearanceSettingsTableViewController: ColorAndWallpaperSettingsView
         header.addSubview(sections)
         NSLayoutConstraint.activate([
             sections.topAnchor.constraint(equalTo: header.topAnchor, constant: 8),
-            sections.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+            sections.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -20),
             sections.leadingAnchor.constraint(equalTo: header.layoutMarginsGuide.leadingAnchor),
             sections.trailingAnchor.constraint(equalTo: header.layoutMarginsGuide.trailingAnchor),
         ])
@@ -93,7 +98,34 @@ final class AppearanceSettingsTableViewController: ColorAndWallpaperSettingsView
         var content = cell.defaultContentConfiguration()
         content.text = item.title
         content.textProperties.numberOfLines = 0
-        content.image = item.symbol.flatMap { UIImage(systemName: $0) }
+        if let symbol = item.symbol {
+            let color: UIColor
+            switch item {
+            case .chats: color = .systemGreen
+            case .color: color = .systemPink
+            case .icon: color = .systemIndigo
+            case .theme: color = .systemPurple
+            case .snow: color = .systemBlue
+            default: color = .systemGray
+            }
+            let tile = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { _ in
+                color.setFill()
+                let path = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 30, height: 30), cornerRadius: 8)
+                path.fill()
+                let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+                if let image = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                    image.draw(at: CGPoint(x: 15 - image.size.width / 2, y: 15 - image.size.height / 2))
+                }
+            }
+            content.image = tile.withRenderingMode(.alwaysOriginal)
+        }
+        if thread != nil {
+            if item == .resetColor {
+                content.text = OWSLocalizedString("WALLPAPER_SETTINGS_RESET_CONVERSATION_CHAT_COLOR", comment: "Reset conversation color")
+            } else if item == .resetWallpaper {
+                content.text = OWSLocalizedString("WALLPAPER_SETTINGS_RESET_CONVERSATION_WALLPAPER", comment: "Reset conversation wallpaper")
+            }
+        }
         switch item {
         case .chats, .color, .theme, .icon:
             cell.accessoryType = .disclosureIndicator
@@ -121,8 +153,10 @@ final class AppearanceSettingsTableViewController: ColorAndWallpaperSettingsView
         case .icon: navigationController?.pushViewController(AppIconSettingsTableViewController(), animated: true)
         case .theme: navigationController?.pushViewController(ThemeSettingsTableViewController(), animated: true)
         case .snow: break
-        case .resetColor: didPressResetGlobalChatColors()
-        case .resetWallpaper: didPressResetGlobalWallpapers()
+        case .resetColor:
+            if thread == nil { didPressResetGlobalChatColors() } else { didPressResetConversationChatColor() }
+        case .resetWallpaper:
+            if thread == nil { didPressResetGlobalWallpapers() } else { didPressResetConversationWallpaper() }
         }
     }
 }

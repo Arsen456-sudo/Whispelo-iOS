@@ -1574,10 +1574,16 @@ class CVComponentMessage: CVComponentBase, CVRootComponent {
 
         let hOuterStackConfig = self.hOuterStackConfig
         var contentMaxWidth = maxWidth - hOuterStackConfig.layoutMargins.totalWidth
-        contentMaxWidth -= ConversationStyle.messageDirectionSpacing
+        // The directional spacer remains flexible for short messages. Only reserve
+        // its actual stack gap in plain mode, and charge accessories below once.
+        if conversationStyle.usesPlainMessages {
+            contentMaxWidth -= hOuterStackConfig.spacing * (isReleaseNotesMessage ? 2 : 1)
+        } else {
+            contentMaxWidth -= ConversationStyle.messageDirectionSpacing
+        }
         if isShowingSelectionUI || wasShowingSelectionUI {
             contentMaxWidth -= selectionViewWidth + hOuterStackConfig.spacing
-            if isReleaseNotesMessage {
+            if isReleaseNotesMessage && !conversationStyle.usesPlainMessages {
                 // Release notes messages have an extra spacer view that centers them.
                 // This means they have an extra spacing gap between views that we have to
                 // account for to prevent our measured size being too big.
@@ -1703,6 +1709,7 @@ class CVComponentMessage: CVComponentBase, CVRootComponent {
 
             var stackConfig = stackConfig
             func tryToOverlapBodyTextAndFooter() {
+                guard !conversationStyle.usesPlainMessages else { return }
                 guard
                     keys == [.bodyText, .footer],
                     let bodyText = self.bodyText as? CVComponentBodyText,

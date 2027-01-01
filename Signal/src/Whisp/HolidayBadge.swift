@@ -3,7 +3,7 @@ import UIKit
 import SignalServiceKit
 import LibSignalClient
 
-/// Free decorations stored only on this device, separate from service-issued badges.
+/// Profile decorations stored only on this device, separate from service-issued badges.
 enum HolidayBadge: String, CaseIterable {
     case firstStar = "new-year-2027"
 
@@ -24,6 +24,7 @@ enum HolidayBadge: String, CaseIterable {
     case mittens = "mittens"
     case candle = "candle"
     case deer = "deer"
+    case echo, pulse, orbit
 
     var title: String {
         switch self {
@@ -45,6 +46,9 @@ enum HolidayBadge: String, CaseIterable {
         case .mittens: return "Рукавички"
         case .candle: return "Вогник"
         case .deer: return "Оленятко"
+        case .echo: return "Ехо"
+        case .pulse: return "Пульс Whisp"
+        case .orbit: return "Корона Whisp"
         }
     }
 
@@ -68,6 +72,9 @@ enum HolidayBadge: String, CaseIterable {
         case .mittens: return "WinterMittens"
         case .candle: return "WinterCandle"
         case .deer: return "WinterDeer"
+        case .echo: return "WinterEcho"
+        case .pulse: return "WinterPulse"
+        case .orbit: return "WinterOrbit"
         }
     }
 
@@ -81,7 +88,7 @@ enum HolidayBadge: String, CaseIterable {
     @MainActor
     var image: UIImage? { UIImage(named: asset)?.withRenderingMode(.alwaysOriginal) }
 
-    private func key(_ tx: DBReadTransaction) -> String? {
+    func key(_ tx: DBReadTransaction) -> String? {
         guard let account = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx) else { return nil }
         return account.aci.serviceIdString + "." + rawValue
     }
@@ -160,11 +167,11 @@ private final class HolidayBadgeSheet: UIViewController {
         } else if let date {
             detail.text = "Бейдж отримано \(date.formatted(date: .long, time: .omitted))"
         } else {
-            detail.text = "Зимова колекція 2027"
+            detail.text = badge.collection.title
         }
         let note = whispLabel(.subheadline)
         note.textColor = .secondaryLabel
-        note.text = "Святкова відзнака Whispelo. Відображається в застосунку без змін опису профілю."
+        note.text = "\(badge.collection.title) · \(badge.rarity.title)"
         let button = whispButton("Готово", primary: true) { [weak self] in self?.dismiss(animated: true) }
         let stack = UIStackView(arrangedSubviews: [art, heading, detail, note, button])
         stack.translatesAutoresizingMaskIntoConstraints = false
