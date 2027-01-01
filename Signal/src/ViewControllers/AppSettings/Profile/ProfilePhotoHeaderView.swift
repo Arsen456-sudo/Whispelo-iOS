@@ -113,7 +113,60 @@ final class ProfilePhotoHeaderView: UIView {
         superview?.setNeedsLayout()
     }
 
-    func setLocalIdentity(name: String?, username: String?, badge: UIImage?, holidayBadges: [HolidayBadge], openHolidayBadge: @escaping (HolidayBadge) -> Void, selectPhoto: @escaping () -> Void, editPhoto: @escaping () -> Void) {
+    func showOverview(_ stack: UIStackView, name: String?) {
+        photoButton.isHidden = true
+        setIdentity(stack, name: name)
+    }
+
+    static func overview(name: String?, phone: String?, username: String?, badge: UIImage?, badges: [HolidayBadge], onTap: @escaping (HolidayBadge) -> Void) -> UIStackView {
+        let stack = nameStack(name, badge: badge)
+        stack.spacing = 16
+        let card = UIStackView()
+        card.axis = .vertical
+        card.spacing = 12
+        card.isLayoutMarginsRelativeArrangement = true
+        card.directionalLayoutMargins = .init(top: 14, leading: 16, bottom: 14, trailing: 16)
+        card.backgroundColor = UIColor.secondarySystemFill
+        card.layer.cornerCurve = .continuous
+        card.layer.cornerRadius = 20
+
+        func addRow(_ symbol: String, _ value: String) {
+            let icon = UIImageView(image: UIImage(systemName: symbol))
+            icon.contentMode = .scaleAspectFit
+            icon.tintColor = .Signal.secondaryLabel
+            icon.widthAnchor.constraint(equalToConstant: 21).isActive = true
+            let label = UILabel()
+            label.text = value
+            label.textColor = .Signal.label
+            label.font = .preferredFont(forTextStyle: .body)
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 0
+            label.lineBreakMode = .byCharWrapping
+            let row = UIStackView(arrangedSubviews: [icon, label])
+            row.spacing = 12
+            row.alignment = .center
+            card.addArrangedSubview(row)
+        }
+
+        if let phone, !phone.isEmpty {
+            addRow("phone", PhoneNumber.bestEffortFormatPartialUserSpecifiedTextToLookLikeAPhoneNumber(phone))
+        }
+        if let username, !username.isEmpty {
+            addRow("person", username.hasPrefix("@") ? username : "@" + username)
+        }
+        if !card.arrangedSubviews.isEmpty {
+            stack.addArrangedSubview(card)
+            card.widthAnchor.constraint(equalTo: stack.layoutMarginsGuide.widthAnchor).isActive = true
+        }
+        if !badges.isEmpty {
+            let grid = WinterBadgeGrid(badges, onTap: onTap)
+            stack.addArrangedSubview(grid)
+            grid.widthAnchor.constraint(equalTo: stack.layoutMarginsGuide.widthAnchor).isActive = true
+        }
+        return stack
+    }
+
+    private static func nameStack(_ name: String?, badge: UIImage?) -> UIStackView {
         let nameLabel = UILabel()
         nameLabel.font = UIFont.dynamicTypeFont(ofStandardSize: 26, weight: .semibold)
         nameLabel.adjustsFontForContentSizeCategory = true
@@ -137,6 +190,11 @@ final class ProfilePhotoHeaderView: UIView {
         stack.spacing = 4
         stack.isLayoutMarginsRelativeArrangement = true
         stack.directionalLayoutMargins = .init(top: 0, leading: 20, bottom: 0, trailing: 20)
+        return stack
+    }
+
+    func setLocalIdentity(name: String?, username: String?, badge: UIImage?, selectPhoto: @escaping () -> Void, editPhoto: @escaping () -> Void) {
+        let stack = Self.nameStack(name, badge: badge)
         if let username, !username.isEmpty {
             let handle = UILabel()
             handle.font = .preferredFont(forTextStyle: .subheadline)
@@ -175,14 +233,8 @@ final class ProfilePhotoHeaderView: UIView {
         edit.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(16, after: last) }
         stack.addArrangedSubview(edit)
-        if !holidayBadges.isEmpty {
-            stack.setCustomSpacing(16, after: edit)
-            let grid = WinterBadgeGrid(holidayBadges, onTap: openHolidayBadge)
-            stack.addArrangedSubview(grid)
-            grid.widthAnchor.constraint(equalTo: stack.layoutMarginsGuide.widthAnchor).isActive = true
-        }
         photoButton.accessibilityLabel = config.title
-        setIdentity(stack, name: name, anchor: nameRow)
+        setIdentity(stack, name: name)
     }
 
     func layout(in owner: OWSTableViewController2) {

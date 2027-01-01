@@ -66,6 +66,27 @@ class ProfileSettingsViewController: OWSTableViewController2 {
 
     private var hasUnsavedChanges: Bool { profileValues?.hasUnsavedChanges ?? false }
     private let isStandalone: Bool
+    private var phoneNumber: String?
+    private var refreshAfterEditing = false
+
+    @objc private func editProfile() {
+        guard let usernameChangeDelegate, let usernameLinkScanDelegate,
+              let navigationController, navigationController.topViewController === self else { return }
+        let editor = ProfileSettingsViewController(
+            usernameChangeDelegate: usernameChangeDelegate,
+            usernameLinkScanDelegate: usernameLinkScanDelegate,
+        )
+        refreshAfterEditing = true
+        navigationController.pushViewController(editor, animated: true)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if refreshAfterEditing {
+            refreshAfterEditing = false
+            loadProfile()
+        }
+    }
     private let usesPhotoCover: Bool
     private lazy var profileCover = ProfilePhotoHeaderView()
     private var pickingCover = false
@@ -152,6 +173,16 @@ class ProfileSettingsViewController: OWSTableViewController2 {
 
         defaultSeparatorInsetLeading = Self.cellHInnerMargin + 24 + OWSTableItem.iconSpacing
 
+        if isStandalone {
+            let pencil = UIBarButtonItem(image: UIImage(systemName: "pencil"), style: .plain, target: self, action: #selector(editProfile))
+            pencil.accessibilityLabel = CommonStrings.editButton
+            navigationItem.rightBarButtonItem = pencil
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshHolidayBadge(_:)), name: HolidayBadge.changed, object: nil)
+        }
+        loadProfile()
+    }
+
+    private func loadProfile() {
         let databaseStorage = SSKEnvironment.shared.databaseStorageRef
         let profileManager = SSKEnvironment.shared.profileManagerRef
         let localProfile: OWSUserProfile
@@ -191,10 +222,12 @@ class ProfileSettingsViewController: OWSTableViewController2 {
                 .shouldShowUsernameLinkTooltip(tx: tx)
         }
 
-        holidayBadges = DependenciesBridge.shared.db.read { tx in
-            HolidayBadge.allCases.filter { $0.received(in: tx) != nil }
+        if isStandalone {
+            holidayBadges = DependenciesBridge.shared.db.read { tx in
+                phoneNumber = DependenciesBridge.shared.tsAccountManager.localIdentifiers(tx: tx)?.phoneNumber
+                return HolidayBadge.allCases.filter { $0.received(in: tx) != nil }
+            }
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshHolidayBadge(_:)), name: HolidayBadge.changed, object: nil)
         updateTableContents()
     }
 
@@ -234,6 +267,31 @@ class ProfileSettingsViewController: OWSTableViewController2 {
 
         let contents = OWSTableContents()
 
+        if isStandalone {
+            if usesPhotoCover {
+                updateProfileCover()
+            } else {
+                let section = OWSTableSection()
+                section.hasBackground = false
+                section.add(OWSTableItem(customCellBlock: { [weak self] in
+                    self?.avatarCell() ?? UITableViewCell()
+                }, actionBlock: nil))
+                section.add(OWSTableItem(customCellBlock: { [weak self] in
+                    let cell = UITableViewCell()
+                    guard let self else { return cell }
+                    cell.selectionStyle = .none
+                    cell.backgroundColor = .clear
+                    let overview = self.makeOverview(badgeImage: nil)
+                    cell.contentView.addSubview(overview)
+                    overview.autoPinEdgesToSuperviewEdges()
+                    return cell
+                }, actionBlock: nil))
+                contents.add(section)
+            }
+            self.contents = contents
+            return
+        }
+
         let mainSection = OWSTableSection()
         if usesPhotoCover {
             updateProfileCover()
@@ -246,19 +304,6 @@ class ProfileSettingsViewController: OWSTableViewController2 {
             avatarSection.add(OWSTableItem(customCellBlock: { [weak self] in
                 self?.createChangeAvatarCell() ?? UITableViewCell()
             }, actionBlock: nil))
-            if !holidayBadges.isEmpty {
-                avatarSection.add(OWSTableItem(customCellBlock: { [weak self] in
-                    let cell = UITableViewCell()
-                    cell.selectionStyle = .none
-                    cell.backgroundColor = .clear
-                    let grid = WinterBadgeGrid(self?.holidayBadges ?? []) { [weak self] badge in
-                        self?.showHolidayBadge(badge)
-                    }
-                    cell.contentView.addSubview(grid)
-                    grid.autoPinEdgesToSuperviewMargins()
-                    return cell
-                }, actionBlock: nil))
-            }
             avatarSection.hasBackground = false
             contents.add(avatarSection)
         }
@@ -930,6 +975,16 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         return cell
     }
 
+    private func makeOverview(badgeImage: UIImage?) -> UIStackView {
+        ProfilePhotoHeaderView.overview(
+            name: fullName ?? title,
+            phone: phoneNumber,
+            username: localUsernameState?.username,
+            badge: badgeImage,
+            badges: holidayBadges,
+        ) { [weak self] badge in self?.showHolidayBadge(badge) }
+    }
+
     private func updateProfileCover() {
         let coverData = profileValues.coverPhotoData.currentValue
         let data = coverData ?? profileValues.avatarData.currentValue
@@ -947,12 +1002,15 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         } else {
             nil as UIImage?
         }
+        if isStandalone {
+            profileCover.showOverview(makeOverview(badgeImage: badgeImage), name: fullName ?? title)
+            view.setNeedsLayout()
+            return
+        }
         profileCover.setLocalIdentity(
             name: fullName ?? title,
             username: localUsernameState?.username,
             badge: badgeImage,
-            holidayBadges: holidayBadges,
-            openHolidayBadge: { [weak self] badge in self?.showHolidayBadge(badge) },
             selectPhoto: { [weak self] in self?.chooseCoverPhoto() },
         ) { [weak self] in
             self?.presentAvatarSettingsView()

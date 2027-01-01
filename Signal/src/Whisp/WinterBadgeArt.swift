@@ -33,16 +33,37 @@ final class WinterBadgeArt: UIView {
         refresh()
     }
 
-    @discardableResult
-    private func sprite(_ name: String, _ x: CGFloat = 256, _ y: CGFloat = 256) -> CALayer {
-        let part = CALayer()
-        part.bounds = scene.bounds
-        part.anchorPoint = CGPoint(x: x / 512, y: y / 512)
-        part.position = CGPoint(x: x, y: y)
-        part.contents = UIImage(named: name)?.cgImage
-        part.minificationFilter = .trilinear
-        scene.addSublayer(part)
-        return part
+    private struct Track: Decodable {
+        let key: String
+        let duration: Double
+        let values: [Double]
+        let phase: Double
+    }
+
+    // Positions and pivots are in the original SVG's 512-point coordinate space.
+    private struct Part: Decodable {
+        let parent: Int
+        let pivot: [CGFloat]
+        let origin: [CGFloat]?
+        let rect: [CGFloat]?
+        let tracks: [Track]
+    }
+
+    private static let motion: [String: [Part]] = {
+        guard let data = NSDataAsset(name: "WinterMotion")?.data else { return [:] }
+        return (try? JSONDecoder().decode([String: [Part]].self, from: data)) ?? [:]
+    }()
+
+    private static let textures = NSCache<NSString, UIImage>()
+
+    private func texture(named name: String) -> CGImage? {
+        let key = name as NSString
+        if let cached = Self.textures.object(forKey: key) { return cached.cgImage }
+        guard let data = NSDataAsset(name: "Motion-" + name)?.data,
+              let image = UIImage(data: data), let cg = image.cgImage else { return nil }
+        Self.textures.totalCostLimit = 36 * 1024 * 1024
+        Self.textures.setObject(image, forKey: key, cost: cg.bytesPerRow * cg.height)
+        return cg
     }
 
     private func animate(_ part: CALayer, _ key: String, _ values: [Double], _ seconds: Double, phase: Double = 0, linear: Bool = false) {
@@ -58,14 +79,43 @@ final class WinterBadgeArt: UIView {
     @objc private func refresh() {
         scene.sublayers = nil
         guard window != nil else { return }
-        guard !UIAccessibility.isReduceMotionEnabled else {
-            sprite(badge.asset)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let name = badge.motionName
+        guard !UIAccessibility.isReduceMotionEnabled,
+              let parts = Self.motion[name], !parts.isEmpty,
+              let image = texture(named: name) else {
+            scene.contents = badge.image?.cgImage
             return
         }
+        scene.contents = nil
+        var nodes: [CALayer] = []
+        let width = CGFloat(image.width)
+        let height = CGFloat(image.height)
+        for part in parts {
+            let node = CALayer()
+            node.bounds = scene.bounds
+            node.anchorPoint = CGPoint(x: part.pivot[0] / 512, y: part.pivot[1] / 512)
+            node.position = CGPoint(x: part.pivot[0], y: part.pivot[1])
+            let parent = part.parent < 0 ? scene : nodes[part.parent]
+            parent.addSublayer(node)
+            nodes.append(node)
+            if let rect = part.rect, let origin = part.origin {
+                let sprite = CALayer()
+                sprite.frame = CGRect(x: origin[0], y: origin[1], width: rect[2], height: rect[3])
+                sprite.contents = image
+                sprite.contentsRect = CGRect(x: rect[0] / width, y: rect[1] / height, width: rect[2] / width, height: rect[3] / height)
+                node.addSublayer(sprite)
+            }
+            for track in part.tracks {
+                let spins = track.key == "transform.rotation.z" && track.values.count == 2
+                animate(node, track.key, track.values, track.duration, phase: track.phase, linear: spins)
+            }
+        }
+
         switch badge {
         case .firstStar:
-            sprite("WinterStarBase")
-            animate(sprite("WinterStarEyes", 256, 261), "transform.scale.y", [1,1,1,1,1,1,1,0.06,1,1,1,1,1,1,1,1,1,1,1,1,1], 3.6)
             for (i, point) in [CGPoint(x: 256, y: 40), CGPoint(x: 152, y: 126), CGPoint(x: 380, y: 142), CGPoint(x: 321, y: 375)].enumerated() {
                 let glint = CAShapeLayer()
                 let path = UIBezierPath()
@@ -79,16 +129,15 @@ final class WinterBadgeArt: UIView {
                 glint.path = path.cgPath
                 glint.fillColor = UIColor.white.cgColor
                 glint.position = point
-                scene.addSublayer(glint)
+                nodes[0].addSublayer(glint)
                 animate(glint, "transform.scale", [0,1.16,0,0,0], 2.4, phase: Double(i) * 0.19)
             }
         case .polarNight:
-            sprite(badge.asset)
             let snow = CALayer()
             snow.frame = CGRect(x: 74, y: 36, width: 364, height: 364)
             snow.masksToBounds = true
             snow.cornerRadius = 182
-            scene.addSublayer(snow)
+            nodes[0].addSublayer(snow)
             for j in 0..<22 {
                 let flake = CALayer()
                 let size = CGFloat(6 + 2 * (j % 4))
@@ -103,54 +152,19 @@ final class WinterBadgeArt: UIView {
                 animate(flake, "transform.translation.x", [-12,14,-12], duration, phase: phase)
                 animate(flake, "opacity", [0,0.94,1,0.94,0], duration, phase: phase)
             }
-        case .fox:
-            sprite("WinterFoxScarf")
-            animate(sprite("WinterFoxHead", 256, 300), "transform.rotation.z", [0,0.105,0,-0.105,0], 4)
-        case .bell:
-            animate(sprite(badge.asset, 256, 125), "transform.rotation.z", [0,0.24,-0.21,0.16,-0.1,0.05,0,0,0,0,0,0], 3.8)
-        case .gift:
-            sprite("WinterMintGiftBase")
-            animate(sprite("WinterMintGiftMoving"), "transform.translation.y", [0,3,-38,-32,3,-4,0,0,0,0], 3)
-        case .penguin:
-            sprite("WinterPenguinBase")
-            animate(sprite("WinterPenguinMoving", 395, 320), "transform.rotation.z", [0,-0.52,0,-0.52,0,-0.38,0,0,0,0], 3.2)
-            sprite("WinterPenguinTop")
-        case .crystal:
-            animate(sprite(badge.asset), "transform.rotation.z", [0,2 * Double.pi], 24, linear: true)
-        case .ginger:
-            let body = sprite(badge.asset, 256, 300)
-            animate(body, "transform.translation.y", [0,-16,0], 1)
-            animate(body, "transform.rotation.z", [0,0.14,0,-0.14,0], 2)
-        case .cocoa:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 215, 105), "transform.translation.y", [0, -13, -10, 4, 0], 2)
-        case .lantern:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 256, 289), "transform.scale", [1, 0.75, 1.08, 0.88, 1, 0.68, 1], 3)
-        case .snowman:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 256, 235), "transform.rotation.z", [0, 0.17, 0.17, -0.09, 0], 4)
-        case .fir:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 256, 92), "transform.scale", [1, 0.87, 1.09, 0.98, 1], 2)
-        case .luna:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 353, 32), "transform.rotation.z", [0, 0.22, 0, -0.22, 0], 4)
-        case .owl:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 256, 208), "transform.scale.y", [1, 1, 1, 0.06, 1, 1, 1, 1, 1, 0.06, 1], 4)
-        case .skate:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 370, 150), "transform.translation.x", [0, -35, -12, 18, 0], 2)
-        case .mittens:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 386, 366), "transform.rotation.z", [0, 0.18, -0.08, 0.13, 0, 0, 0], 3)
-        case .candle:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 256, 170), "transform.rotation.z", [0, 0.13, -0.08, 0.17, -0.15, 0.04, 0], 2)
-        case .deer:
-            sprite(badge.asset + "Base")
-            animate(sprite(badge.asset + "Moving", 256, 345), "transform.scale", [1, 1.21, 1, 1.12, 1, 1, 1], 2)
+        default:
+            break
+        }
+    }
+}
+
+private extension HolidayBadge {
+    var motionName: String {
+        switch self {
+        case .firstStar: return "New-Year-2027"
+        case .polarNight: return "PolarNight"
+        case .fox: return "FrostFox"
+        default: return String(asset.dropFirst("Winter".count))
         }
     }
 }
