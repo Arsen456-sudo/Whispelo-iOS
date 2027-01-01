@@ -39,7 +39,7 @@ class CVAttachmentProgressView: ManualLayoutView {
 
         init(conversationStyle: ConversationStyle, isIncoming: Bool, margin: CGFloat = 4) {
             foregroundColor = conversationStyle.bubbleTextColor(isIncoming: isIncoming)
-            let backgroundColor = switch (conversationStyle.hasWallpaper, isIncoming) {
+            let backgroundColor = switch (conversationStyle.hasWallpaper, isIncoming || conversationStyle.usesPlainMessages) {
             case (true, true): UIColor.Signal.MaterialBase.button
             case (_, true): UIColor.Signal.LightBase.button
             case (_, false): UIColor.Signal.ColorBase.button

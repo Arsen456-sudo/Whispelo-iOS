@@ -48,6 +48,32 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController, Preview
         title = OWSLocalizedString("COLOR_AND_WALLPAPER_SETTINGS_TITLE", comment: "Title for the color & wallpaper settings view.")
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = .Signal.groupedBackground
+        sections.axis = .vertical
+        sections.spacing = 8
+        sections.translatesAutoresizingMaskIntoConstraints = false
+        installWallpaperSections()
+
+        grid.axis = .vertical
+        grid.spacing = 12
+        let paper = OWSLocalizedString("CHAT_TOOL_WALLPAPER", comment: "Chat wallpaper menu.")
+        if showsAllWallpapers {
+            title = paper
+        } else {
+            addHeading(paper, link: CommonStrings.seeAllButton) { [weak self] in
+                self?.showWallpapers()
+            }
+        }
+        sections.addArrangedSubview(grid)
+        sections.setCustomSpacing(24, after: grid)
+        if !showsAllWallpapers && !isPersonalization {
+            let color = OWSLocalizedString("CHAT_TOOL_COLOR", comment: "Chat color menu.")
+            addHeading(color, symbol: "slider.horizontal.3") { [weak self] in self?.showColors() }
+            configureColors()
+        }
+        refreshAppearance()
+    }
+
+    func installWallpaperSections() {
         view.addSubview(scroll)
         scroll.autoPinEdgesToSuperviewEdges()
         scroll.alwaysBounceVertical = true
@@ -55,9 +81,6 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController, Preview
         setContentScrollView(scroll, for: .top)
         if #available(iOS 26, *) { scroll.topEdgeEffect.style = .soft }
 
-        sections.axis = .vertical
-        sections.spacing = 8
-        sections.translatesAutoresizingMaskIntoConstraints = false
         let content = scroll.contentLayoutGuide
         let safe = view.safeAreaLayoutGuide
         let wrapper = UIView()
@@ -79,25 +102,6 @@ public class ColorAndWallpaperSettingsViewController: OWSViewController, Preview
             sections.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -32),
             preferred,
         ])
-
-        grid.axis = .vertical
-        grid.spacing = 12
-        let paper = OWSLocalizedString("CHAT_TOOL_WALLPAPER", comment: "Chat wallpaper menu.")
-        if showsAllWallpapers {
-            title = paper
-        } else {
-            addHeading(paper, link: CommonStrings.seeAllButton) { [weak self] in
-                self?.showWallpapers()
-            }
-        }
-        sections.addArrangedSubview(grid)
-        sections.setCustomSpacing(24, after: grid)
-        if !showsAllWallpapers && !isPersonalization {
-            let color = OWSLocalizedString("CHAT_TOOL_COLOR", comment: "Chat color menu.")
-            addHeading(color, symbol: "slider.horizontal.3") { [weak self] in self?.showColors() }
-            configureColors()
-        }
-        refreshAppearance()
     }
 
     func showPreview(_ mode: PreviewWallpaperViewController.Mode) {
@@ -632,6 +636,7 @@ class AppearanceChoiceButton: UIButton {
         CATransaction.setDisableActions(true)
         let contrast = traitCollection.userInterfaceStyle == .dark ? UIColor.black : UIColor.white
         insetRing.borderColor = contrast.withAlphaComponent(0.85).cgColor
+        insetRing.cornerRadius = max(0, layer.cornerRadius - 2)
         insetRing.frame = bounds.insetBy(dx: 2, dy: 2)
         insetRing.isHidden = !isSelected
         CATransaction.commit()

@@ -14,7 +14,18 @@ extension ConversationViewController {
             name: WallpaperStore.wallpaperDidChangeNotification,
             object: nil,
         )
-        updateWallpaperView()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(wallpaperDidChange),
+            name: ChatMessageStyle.didChange,
+            object: nil,
+        )
+        if conversationStyle.usesPlainMessages != (ChatMessageStyle.current == .plain) {
+            updateWallpaperViewBuilder()
+            chatColorDidChange()
+        } else {
+            updateWallpaperView()
+        }
     }
 
     @objc
@@ -30,6 +41,8 @@ extension ConversationViewController {
     }
 
     func updateWallpaperView() {
-        backgroundContainer.set(wallpaperView: viewState.wallpaperViewBuilder?.build())
+        let plain = ChatMessageStyle.current == .plain
+        backgroundContainer.set(wallpaperView: plain ? nil : viewState.wallpaperViewBuilder?.build())
+        if plain { backgroundContainer.backgroundColor = ChatMessageStyle.plainBackground }
     }
 }

@@ -86,7 +86,7 @@ class CVComponentAudioAttachment:
 
         owsAssertDebug(MimeTypeUtil.isSupportedAudioMimeType(attachment.mimeType))
         let presentation = AudioMessagePresenter(
-            isIncoming: isIncoming,
+            isIncoming: isIncoming || conversationStyle.usesPlainMessages,
             audioAttachment: audioAttachment,
             threadUniqueId: itemModel.thread.uniqueId,
             playbackRate: AudioPlaybackRate(rawValue: itemModel.itemViewState.audioPlaybackRate),

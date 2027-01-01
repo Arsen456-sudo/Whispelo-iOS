@@ -1521,6 +1521,7 @@ class CVComponentMessage: CVComponentBase, CVRootComponent {
     /// Examples: remotely deleted message, sticker message etc.
     /// For messages that are not a special case value from `ConversationStyle` will be returned.
     private var bubbleChatColor: ColorOrGradientValue {
+        if conversationStyle.usesPlainMessages { return .transparent }
         if conversationStyle.hasWallpaper == false, wasRemotelyDeleted {
             return .solidColor(color: Theme.backgroundColor)
         }
@@ -1545,6 +1546,7 @@ class CVComponentMessage: CVComponentBase, CVRootComponent {
     /// This method checks for all the special cases when stroke styling for current message's bubble should have non-default styling.
     /// For messages that are not a special case value from `ConversationStyle` will be returned.
     private var bubbleStroke: BubbleConfiguration.Stroke? {
+        if conversationStyle.usesPlainMessages { return nil }
         if conversationStyle.hasWallpaper == false, wasRemotelyDeleted {
             return BubbleConfiguration.Stroke(color: UIColor.Signal.transparentSeparator, width: 1)
         }

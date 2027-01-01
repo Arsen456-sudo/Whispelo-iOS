@@ -95,6 +95,7 @@ class CVQuotedMessageView: ManualStackViewWithLayer {
         var conversationStyle: ConversationStyle { state.conversationStyle }
         var isOutgoing: Bool { state.isOutgoing }
         var isIncoming: Bool { !isOutgoing }
+        var usesNeutralColors: Bool { isIncoming || conversationStyle.usesPlainMessages }
         fileprivate var quotedAuthorName: NSAttributedString {
             var authorName: String
             if quotedReplyModel.originalMessageAuthorAddress.isLocalAddress {
@@ -123,7 +124,7 @@ class CVQuotedMessageView: ManualStackViewWithLayer {
 
         let stripeThickness: CGFloat = 4
         var stripeColor: UIColor {
-            switch (isIncoming, conversationStyle.hasWallpaper) {
+            switch (usesNeutralColors, conversationStyle.hasWallpaper) {
             case (true, true): .Signal.MaterialBase.fillPrimary
             case (true, _): .Signal.LightBase.fillPrimary
             case (false, _): .Signal.ColorBase.fillPrimary
@@ -131,7 +132,7 @@ class CVQuotedMessageView: ManualStackViewWithLayer {
         }
 
         var backgroundTint: UIColor {
-            switch (isIncoming, conversationStyle.hasWallpaper) {
+            switch (usesNeutralColors, conversationStyle.hasWallpaper) {
             case (true, true): .Signal.MaterialBase.fillTertiary
             case (true, _): .Signal.LightBase.fillTertiary
             case (false, _): .Signal.ColorBase.fillTertiary
@@ -139,7 +140,7 @@ class CVQuotedMessageView: ManualStackViewWithLayer {
         }
 
         private var textColor: UIColor {
-            isIncoming ? .Signal.label : .Signal.ColorBase.labelInverted
+            usesNeutralColors ? .Signal.label : .Signal.ColorBase.labelInverted
         }
 
         var quotedAuthorFont: UIFont { UIFont.dynamicTypeFootnote.semibold() }
@@ -572,7 +573,7 @@ class CVQuotedMessageView: ManualStackViewWithLayer {
                 highlightRange: (configurator.quotedAuthorName.string as NSString).range(of: memberLabel, options: .backwards),
                 highlightFont: .dynamicTypeFootnote,
                 axLabelPrefix: nil,
-                presentationContext: configurator.isIncoming ? .messageBubbleQuoteReplyIncoming : .messageBubbleQuoteReplyOutgoing,
+                presentationContext: configurator.usesNeutralColors ? .messageBubbleQuoteReplyIncoming : .messageBubbleQuoteReplyOutgoing,
                 lineBreakMode: .byTruncatingTail,
                 numberOfLines: 0,
                 signalSymbolRange: nil,
@@ -874,7 +875,7 @@ class CVQuotedMessageView: ManualStackViewWithLayer {
                 font: configurator.quotedAuthorFont,
                 highlightRange: (configurator.quotedAuthorName.string as NSString).range(of: memberLabel, options: .backwards),
                 highlightFont: .dynamicTypeFootnote,
-                presentationContext: configurator.isIncoming ? .messageBubbleQuoteReplyIncoming : .messageBubbleQuoteReplyOutgoing,
+                presentationContext: configurator.usesNeutralColors ? .messageBubbleQuoteReplyIncoming : .messageBubbleQuoteReplyOutgoing,
                 maxWidth: maxLabelWidth,
                 signalSymbolRange: nil,
             )

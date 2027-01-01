@@ -596,7 +596,7 @@ class CVComponentBodyText: CVComponentBase, CVComponent, CVAccessibilityComponen
         }
 
         let displayConfiguration = HydratedMessageBody.DisplayConfiguration.messageBubble(
-            isIncoming: isIncoming,
+            isIncoming: isIncoming || conversationStyle.usesPlainMessages,
             revealedSpoilerIds: revealedSpoilerIds,
             searchRanges: .matchedRanges([]),
         )
@@ -691,7 +691,7 @@ class CVComponentBodyText: CVComponentBase, CVComponent, CVAccessibilityComponen
         }
 
         let displayConfiguration = HydratedMessageBody.DisplayConfiguration.messageBubble(
-            isIncoming: isIncoming,
+            isIncoming: isIncoming || conversationStyle.usesPlainMessages,
             revealedSpoilerIds: revealedSpoilerIds,
             searchRanges: .matchedRanges(matchedSearchRanges),
         )

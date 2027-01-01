@@ -743,6 +743,7 @@ extension ConversationViewController {
             hasWallpaper: hasWallpaper,
             shouldDimWallpaperInDarkMode: shouldDimWallpaperInDarkMode,
             chatColor: chatColor,
+            usesPlainMessages: ChatMessageStyle.current == .plain,
         )
     }
 

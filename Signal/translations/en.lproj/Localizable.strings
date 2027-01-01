@@ -12074,3 +12074,10 @@
 "CHAT_DEMO_WINTER_16" = "Sure, and we can plan our route today.";
 "ICON_PICKER_APPLIED" = "Applied";
 "APPEARANCE_SNOW" = "Snow";
+
+/* Chat appearance */
+"CHAT_STYLE_TITLE" = "Message Style";
+"CHAT_STYLE_PLAIN" = "Plain";
+"CHAT_STYLE_BUBBLES" = "Bubbles";
+"CHAT_STYLE_PLAIN_INFO" = "All chats show messages without bubbles on a solid background. Your wallpaper choices are saved.";
+"CHAT_STYLE_BUBBLES_INFO" = "Messages appear in bubbles. Each chat uses its chosen wallpaper.";

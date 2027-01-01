@@ -41,7 +41,7 @@ class CVComponentBottomButtons: CVComponentBase, CVComponent {
         var subviews = [UIView]()
         for action in actions {
             let buttonView = CVMessageActionButton(action: action)
-            if isIncoming {
+            if isIncoming || conversationStyle.usesPlainMessages {
                 if conversationStyle.hasWallpaper {
                     buttonView.backgroundColor = .Signal.MaterialBase.button
                 } else {

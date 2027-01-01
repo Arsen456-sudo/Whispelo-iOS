@@ -39,6 +39,7 @@ public struct ConversationStyle {
 
     public let isDarkThemeEnabled: Bool
 
+    public let usesPlainMessages: Bool
     public let hasWallpaper: Bool
     // Determines blur effect for incoming message bubbles.
     public let shouldDimWallpaperInDarkMode: Bool
@@ -123,12 +124,14 @@ public struct ConversationStyle {
         shouldDimWallpaperInDarkMode: Bool,
         chatColor: ColorOrGradientSetting,
         isStandaloneRenderItem: Bool = false,
+        usesPlainMessages: Bool = false,
     ) {
         self.type = type
         self.viewWidth = viewWidth
         self.isDarkThemeEnabled = Theme.isDarkThemeEnabled
         self.primaryTextColor = Theme.primaryTextColor
-        self.hasWallpaper = hasWallpaper
+        self.usesPlainMessages = usesPlainMessages
+        self.hasWallpaper = hasWallpaper && !usesPlainMessages
         self.shouldDimWallpaperInDarkMode = shouldDimWallpaperInDarkMode
         self.chatColorSetting = chatColor
         self.chatColorValue = chatColor.asValue
@@ -317,11 +320,12 @@ public struct ConversationStyle {
     }
 
     public var bubbleTextColorOutgoing: UIColor {
-        Self.bubbleTextColorOutgoingThemed.color(isDarkThemeEnabled: isDarkThemeEnabled)
+        if usesPlainMessages { return bubbleTextColorIncoming }
+        return Self.bubbleTextColorOutgoingThemed.color(isDarkThemeEnabled: isDarkThemeEnabled)
     }
 
     public var bubbleTextColorReleaseNotes: UIColor {
-        return .white
+        return usesPlainMessages ? primaryTextColor : .white
     }
 
     public func bubbleTextColor(isIncoming: Bool) -> UIColor {
@@ -376,7 +380,8 @@ public struct ConversationStyle {
     }
 
     public var bubbleSecondaryTextColorOutgoing: UIColor {
-        Self.bubbleSecondaryTextColorOutgoingThemed.color(isDarkThemeEnabled: isDarkThemeEnabled)
+        if usesPlainMessages { return bubbleSecondaryTextColorIncoming }
+        return Self.bubbleSecondaryTextColorOutgoingThemed.color(isDarkThemeEnabled: isDarkThemeEnabled)
     }
 
     public func bubbleSecondaryTextColor(isIncoming: Bool) -> UIColor {
@@ -390,6 +395,7 @@ public struct ConversationStyle {
     }
 
     public func bubbleReadMoreTextColor(message: TSMessage) -> UIColor {
+        if usesPlainMessages { return .Signal.accent }
         if message is TSIncomingMessage {
             return isDarkThemeEnabled ? .ows_whiteAlpha90 : .Signal.accent
         } else if message is TSOutgoingMessage {
@@ -435,6 +441,7 @@ extension ConversationStyle: Equatable {
             lhs.viewWidth == rhs.viewWidth &&
             lhs.dynamicBodyTypePointSize == rhs.dynamicBodyTypePointSize &&
             lhs.isDarkThemeEnabled == rhs.isDarkThemeEnabled &&
+            lhs.usesPlainMessages == rhs.usesPlainMessages &&
             lhs.hasWallpaper == rhs.hasWallpaper &&
             lhs.shouldDimWallpaperInDarkMode == rhs.shouldDimWallpaperInDarkMode &&
             lhs.maxMessageWidth == rhs.maxMessageWidth &&

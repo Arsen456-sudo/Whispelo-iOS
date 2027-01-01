@@ -83,7 +83,7 @@ class CVComponentSenderName: CVComponentBase, CVComponent {
             } else {
                 let chatColorView = componentView.chatColorView
                 chatColorView.configure(
-                    value: conversationStyle.bubbleChatColorIncoming,
+                    value: conversationStyle.usesPlainMessages ? .transparent : conversationStyle.bubbleChatColorIncoming,
                     referenceView: componentDelegate.view,
                     bubbleConfig: BubbleConfiguration(corners: .capsule()),
                 )

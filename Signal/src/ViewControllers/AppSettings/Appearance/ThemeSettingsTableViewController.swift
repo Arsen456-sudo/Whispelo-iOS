@@ -33,6 +33,7 @@ final class ThemeSettingsTableViewController: OWSViewController, UIScrollViewDel
 
         for (index, mode) in modes.enumerated() {
             let card = AppearanceChoiceButton(frame: .zero)
+            card.layer.cornerRadius = 42
             let effect: UIVisualEffect
             if #available(iOS 26, *) {
                 let glass = UIGlassEffect(style: .regular)
@@ -49,7 +50,7 @@ final class ThemeSettingsTableViewController: OWSViewController, UIScrollViewDel
             let preview = ThemeChatPreview(split: mode == .system)
             preview.overrideUserInterfaceStyle = mode == .dark ? .dark : .light
             preview.layer.cornerCurve = .continuous
-            preview.layer.cornerRadius = 12
+            preview.layer.cornerRadius = 34
             preview.clipsToBounds = true
             preview.translatesAutoresizingMaskIntoConstraints = false
             let label = UILabel()
@@ -85,6 +86,18 @@ final class ThemeSettingsTableViewController: OWSViewController, UIScrollViewDel
             self.center(self.dots.currentPage)
         }, for: .valueChanged)
         view.addSubview(dots)
+        var config: UIButton.Configuration
+        if #available(iOS 26, *) {
+            config = .prominentGlass()
+        } else {
+            config = .filled()
+        }
+        config.title = OWSLocalizedString("ICON_PICKER_APPLY", comment: "Apply")
+        config.titleAlignment = .center
+        config.cornerStyle = .capsule
+        config.baseBackgroundColor = .systemBlue
+        apply.configuration = config
+        apply.contentHorizontalAlignment = .center
         apply.addAction(UIAction { [weak self] _ in self?.applyTheme() }, for: .primaryActionTriggered)
         view.addSubview(apply)
         syncSelection()
@@ -107,6 +120,8 @@ final class ThemeSettingsTableViewController: OWSViewController, UIScrollViewDel
         dots.frame = CGRect(x: safe.minX, y: strip.frame.maxY, width: safe.width, height: 44)
         strip.contentSize = CGSize(width: safe.width + step * CGFloat(modes.count - 1), height: height)
         for (index, card) in cards.enumerated() {
+            let radius = min(46, cardWidth * 0.21)
+            card.layer.cornerRadius = radius
             card.bounds = CGRect(x: 0, y: 0, width: cardWidth, height: height)
             card.center = CGPoint(x: safe.width / 2 + CGFloat(index) * step, y: height / 2)
         }
@@ -149,19 +164,8 @@ final class ThemeSettingsTableViewController: OWSViewController, UIScrollViewDel
         let current = Theme.getOrFetchCurrentMode()
         dots.currentPage = focused
         for (card, mode) in zip(cards, modes) { card.isSelected = mode == current }
-        let enabled = current != modes[focused]
-        var config: UIButton.Configuration
-        if #available(iOS 26, *) {
-            config = enabled ? .prominentGlass() : .glass()
-        } else {
-            config = enabled ? .filled() : .gray()
-        }
-        config.title = OWSLocalizedString("ICON_PICKER_APPLY", comment: "Apply")
-        config.cornerStyle = .capsule
-        config.baseForegroundColor = enabled ? .white : .secondaryLabel
-        if enabled { config.baseBackgroundColor = .systemBlue }
-        apply.configuration = config
-        apply.isEnabled = enabled
+        // Keep a single UIKit title and background through every scroll update.
+        apply.isEnabled = current != modes[focused]
     }
 
     private func applyTheme() {

@@ -140,6 +140,7 @@ final class ConversationViewController: OWSViewController, OWSNavigationChildCon
     }
 
     static func loadWallpaperViewBuilder(for thread: TSThread, tx: DBReadTransaction) -> WallpaperViewBuilder? {
+        guard ChatMessageStyle.current == .bubbles else { return nil }
         return Wallpaper.viewBuilder(for: thread, tx: tx)
     }
 
@@ -239,12 +240,6 @@ final class ConversationViewController: OWSViewController, OWSNavigationChildCon
 
     private func createContents() {
         layout.delegate = self.loadCoordinator
-
-        // Wallpaper view is behind everything.
-        backgroundContainer.delegate = self
-        view.addSubview(backgroundContainer)
-        backgroundContainer.autoPinEdgesToSuperviewEdges()
-        setUpWallpaper()
 
         // Wallpaper view is behind everything.
         backgroundContainer.delegate = self

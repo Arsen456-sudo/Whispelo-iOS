@@ -88,29 +88,24 @@ class ChatColorViewController: OWSTableViewController2 {
             }
         }
 
-        func group(_ title: String, _ colors: [ChatColorSetting]) {
-            guard !colors.isEmpty else { return }
-            let section = OWSTableSection()
-            section.headerTitle = title
-            section.add(OWSTableItem(customCellBlock: { [weak self] in
-                let cell = OWSTableItem.newCell()
-                cell.selectionStyle = .none
-                guard let self else { return cell }
-                let grid = self.colorGrid(colors)
-                cell.contentView.addSubview(grid)
-                grid.autoPinEdgesToSuperviewMargins()
-                return cell
-            }))
-            contents.add(section)
-        }
-        group(OWSLocalizedString("CHAT_MENU_CUSTOM", comment: "Custom colors section."), custom.map { .custom($0.key, $0.value) })
-        group(OWSLocalizedString("CHAT_MENU_SOLIDS", comment: "Solid colors section."), solids)
-        group(OWSLocalizedString("CHAT_MENU_GRADIENTS", comment: "Gradient section."), gradients)
+        let palette = OWSTableSection()
+        let customColors: [ChatColorSetting] = custom.map { .custom($0.key, $0.value) }
+        let colors = customColors + solids + gradients
+        palette.add(OWSTableItem(customCellBlock: { [weak self] in
+            let cell = OWSTableItem.newCell()
+            cell.selectionStyle = .none
+            guard let self else { return cell }
+            let grid = self.colorGrid(colors)
+            cell.contentView.addSubview(grid)
+            grid.autoPinEdgesToSuperviewMargins()
+            return cell
+        }))
+        contents.add(palette)
         self.contents = contents
     }
 
     private func colorGrid(_ colors: [ChatColorSetting]) -> UIView {
-        let columns = 3
+        let columns = 4
         let grid = UIStackView()
         grid.axis = .vertical
         grid.spacing = 12
@@ -129,7 +124,7 @@ class ChatColorViewController: OWSTableViewController2 {
             let size = row.heightAnchor.constraint(equalTo: row.arrangedSubviews[0].widthAnchor)
             size.priority = .defaultHigh
             size.isActive = true
-            row.heightAnchor.constraint(lessThanOrEqualToConstant: 116).isActive = true
+            row.heightAnchor.constraint(lessThanOrEqualToConstant: 76).isActive = true
         }
         return grid
     }
@@ -141,6 +136,7 @@ class ChatColorViewController: OWSTableViewController2 {
         button.accessibilityLabel = color.asValue.asChatUIElementTintColor().accessibilityName
         button.accessibilityTraits = selected ? [.button, .selected] : .button
         let ring = SwatchRing()
+        ring.translatesAutoresizingMaskIntoConstraints = false
         ring.isUserInteractionEnabled = false
         ring.accessibilityElementsHidden = true
         ring.layer.borderWidth = selected ? 2 : 0
@@ -152,7 +148,7 @@ class ChatColorViewController: OWSTableViewController2 {
 
         let sample = ColorOrGradientSwatchView(setting: color, shapeMode: .circle)
         ring.addSubview(sample)
-        sample.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(top: 5, left: 5, bottom: 5, right: 5))
+        sample.autoPinEdgesToSuperviewEdges(with: UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4))
         if case .custom(let key, let value) = choice {
             let edit = UIAction(title: CommonStrings.editButton, image: UIImage(systemName: "pencil")) { [weak self] _ in
                 self?.showCustomColorView(valueMode: .editExisting(key: key, value: value))
