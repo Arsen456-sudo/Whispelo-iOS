@@ -5,6 +5,16 @@ import SignalUI
 extension HolidayBadge {
     var backdropStyle: (Int, Int, String) {
         switch self {
+        case .cherry: return (0xD63868, 0x5A112D, "heart.fill")
+        case .whale: return (0x3189D8, 0x142F64, "drop.fill")
+        case .kite: return (0xE18F30, 0x513663, "wind")
+        case .vinyl: return (0x9858B5, 0x361855, "music.quarternote.3")
+        case .koi: return (0x209CA7, 0x0F374A, "fish.fill")
+        case .butterfly: return (0xB262C8, 0x482378, "leaf.fill")
+        case .hourglass: return (0xC18B38, 0x472653, "hourglass")
+        case .lotus: return (0xCD4786, 0x511551, "camera.macro")
+        case .phoenix: return (0xDD5529, 0x4D1223, "flame.fill")
+        case .palace: return (0x7668DB, 0x2B1D50, "crown.fill")
         case .firstStar: return (0x577BED, 0x201449, "sparkles")
         case .polarNight: return (0x368BA9, 0x101D42, "moon.stars.fill")
         case .fox: return (0xDB7032, 0x571836, "pawprint.fill")

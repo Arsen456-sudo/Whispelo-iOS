@@ -6,9 +6,9 @@ import UIKit
 
 extension HolidayBadge {
     enum Collection: CaseIterable {
-        case whispelo, winter
+        case whispelo, wonders, winter
 
-        var title: String { self == .winter ? "Зима" : "Whispelo" }
+        var title: String { self == .winter ? "Зима" : (self == .wonders ? "Дива" : "Whispelo") }
     }
 
     enum Rarity: Int {
@@ -36,15 +36,16 @@ extension HolidayBadge {
     var collection: Collection {
         switch self {
         case .echo, .pulse, .orbit, .sonata, .aurora, .eclipse: return .whispelo
+        case .cherry, .whale, .kite, .vinyl, .koi, .butterfly, .hourglass, .lotus, .phoenix, .palace: return .wonders
         default: return .winter
         }
     }
 
     var rarity: Rarity {
         switch self {
-        case .sonata, .echo, .bell, .gift, .ginger, .skate, .mittens, .candle, .lantern: return .rare
-        case .aurora, .pulse, .penguin, .cocoa, .snowman, .luna, .owl, .deer: return .exceptional
-        case .eclipse, .orbit, .firstStar, .polarNight, .fox, .crystal, .fir: return .epic
+        case .cherry, .whale, .kite, .sonata, .echo, .bell, .gift, .ginger, .skate, .mittens, .candle, .lantern: return .rare
+        case .vinyl, .butterfly, .koi, .hourglass, .aurora, .pulse, .penguin, .cocoa, .snowman, .luna, .owl, .deer: return .exceptional
+        case .lotus, .phoenix, .palace, .eclipse, .orbit, .firstStar, .polarNight, .fox, .crystal, .fir: return .epic
         }
     }
 }

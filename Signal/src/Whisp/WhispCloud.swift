@@ -6,6 +6,7 @@ import SignalServiceKit
 enum WhispCloud {
     struct Snapshot: Codable, Equatable {
         let isOwner: Bool?
+        let availability: [String: String]?
         let revision: Int
         let balance: Int?
         let storeToken: UUID?
@@ -20,10 +21,11 @@ enum WhispCloud {
     }
 
     enum Failure: String, Error, LocalizedError {
-        case pair, funds, revoked, missing, invalid
+        case pair, funds, revoked, missing, invalid, unavailable
         var errorDescription: String? {
             switch self {
             case .pair: return "Баланс доступний після підтвердження пристрою власником ринку. Потягніть список вниз для оновлення."
+            case .unavailable: return "Цей подарунок зараз недоступний на ринку."
             case .funds: return "Недостатньо Pells. Оновіть баланс."
             case .revoked, .missing: return "Бейдж більше не доступний для цього акаунта."
             case .invalid: return "Не вдалося оновити ринок. Перевірте підключення та спробуйте ще раз."
@@ -51,6 +53,15 @@ enum WhispCloud {
             return date
         }
         return nil
+    }
+
+    @MainActor static var marketStates: [String: String] {
+        DependenciesBridge.shared.db.read { tx -> [String: String] in
+            guard let id = HolidayBadge.localAccountID(tx) else { return [:] }
+            if let data = cache.getData("catalog." + id, transaction: tx),
+               let values = try? JSONDecoder().decode([String: String].self, from: data) { return values }
+            return snapshot(tx)?.availability ?? [:]
+        }
     }
 
     @MainActor static var current: Snapshot? {
@@ -113,12 +124,22 @@ enum WhispCloud {
         request.httpBody = try JSONEncoder().encode(body)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.invalid }
-        if let code = (try? JSONDecoder().decode([String: String].self, from: data))?["error"] {
+        if let fields = try? JSONDecoder().decode([String: String].self, from: data), let code = fields["error"] {
+            if code == "pair", let states = fields["states"] {
+                db.write { tx in
+                    guard HolidayBadge.localAccountID(tx) == me else { return }
+                    cache.setData(Data(states.utf8), key: "catalog." + me, transaction: tx)
+                }
+            }
             throw Failure(rawValue: code) ?? Failure.invalid
         }
         let value = try JSONDecoder().decode(Snapshot.self, from: data)
         let updated = db.write { tx -> Bool? in
             guard HolidayBadge.localAccountID(tx) == me else { return nil }
+            if target == profile(me), let states = value.availability, let bytes = try? JSONEncoder().encode(states),
+               cache.getData("catalog." + me, transaction: tx) != bytes {
+                cache.setData(bytes, key: "catalog." + me, transaction: tx)
+            }
             let old = snapshot(tx, id: contact)
             guard value.revision >= (old?.revision ?? 0), old != value else { return false }
             cache.setData(data, key: me + "." + target, transaction: tx)

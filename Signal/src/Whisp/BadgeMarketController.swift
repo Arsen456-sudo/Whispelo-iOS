@@ -7,7 +7,17 @@ import UIKit
 final class BadgeMarketController: UITableViewController {
     static let marketTitle = "Ринок бейджів"
     private let collections = HolidayBadge.Collection.allCases
-    private var catalog = Dictionary(grouping: HolidayBadge.allCases, by: \.collection)
+    private var catalog: [HolidayBadge.Collection: [HolidayBadge]] = [:]
+    private var availability: [String: String] = [:]
+    private var selection: HolidayBadge.Rarity?
+
+    private func visibleCatalog() -> [HolidayBadge.Collection: [HolidayBadge]] {
+        let visible = HolidayBadge.allCases.filter { badge in
+            let state = availability[badge.rawValue]
+            return (state == "live" || state == "paused") && (selection == nil || selection == badge.rarity)
+        }
+        return Dictionary(grouping: visible, by: \.collection)
+    }
     private var owned = Set<HolidayBadge>()
 
     private var syncTask: Task<Void, Never>?
@@ -16,8 +26,8 @@ final class BadgeMarketController: UITableViewController {
     private func applyFilter(_ index: Int) {
         let choices: [HolidayBadge.Rarity?] = [nil, .rare, .exceptional, .epic]
         guard choices.indices.contains(index) else { return }
-        let selection = choices[index]
-        let next = Dictionary(grouping: HolidayBadge.allCases.filter { selection == nil || $0.rarity == selection }, by: \.collection)
+        selection = choices[index]
+        let next = visibleCatalog()
         var removed: [IndexPath] = []
         var added: [IndexPath] = []
         for (index, category) in collections.enumerated() {
@@ -73,6 +83,7 @@ final class BadgeMarketController: UITableViewController {
         navigationItem.largeTitleDisplayMode = .never
         tableView.estimatedRowHeight = 88
         tableView.rowHeight = UITableView.automaticDimension
+        NotificationCenter.default.addObserver(self, selector: #selector(sync), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: PellsStore.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: HolidayBadge.changed, object: nil)
         let bar = ChatListFolderPickerView(filterTitles: ["Усі", "Рідкісні", "Надрідкісні", "Епічні"]) { [weak self] index in
@@ -92,10 +103,17 @@ final class BadgeMarketController: UITableViewController {
         refresh()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if availability.isEmpty && status == nil { status = "Завантаження каталогу…"; refresh() }
+    }
+
     @objc private func refresh() {
         owned = DependenciesBridge.shared.db.read { tx in
             Set(HolidayBadge.allCases.filter { $0.received(in: tx) != nil })
         }
+        availability = WhispCloud.marketStates
+        catalog = visibleCatalog()
         tableView.reloadData()
     }
 
@@ -106,7 +124,7 @@ final class BadgeMarketController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? nil : collections[section - 1].title
+        section == 0 || catalog[collections[section - 1]] == nil ? nil : collections[section - 1].title
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -144,6 +162,10 @@ final class BadgeMarketController: UITableViewController {
         let price = whispLabel(.subheadline)
         price.text = WhispCloud.selected == badge ? "Активний" : owned.contains(badge) ? "Отримано" : "\(badge.rarity.rawValue) Pells"
         price.textColor = owned.contains(badge) ? .secondaryLabel : .systemBlue
+        if availability[badge.rawValue] == "paused", !owned.contains(badge) {
+            price.text = "Не продається"
+            price.textColor = .secondaryLabel
+        }
         price.setContentCompressionResistancePriority(.required, for: .horizontal)
         let row = UIStackView(arrangedSubviews: [art, info, price])
         row.alignment = .center
@@ -168,6 +190,10 @@ final class BadgeMarketController: UITableViewController {
         }
         let badge = catalog[collections[indexPath.section - 1], default: []][indexPath.row]
         let isOwned = owned.contains(badge)
+        if !isOwned, availability[badge.rawValue] != "live" {
+            badge.inspect(from: self, owned: false)
+            return
+        }
         guard isOwned || account != nil else { pair(); return }
         let active = WhispCloud.selected == badge
         let label = isOwned ? (active ? "Зняти бейдж" : (account == nil ? "Приміряти на пристрої" : "Застосувати біля імені")) : nil

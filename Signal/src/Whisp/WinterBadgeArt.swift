@@ -114,6 +114,25 @@ final class WinterBadgeArt: UIView {
             }
         }
 
+        if badge.rarity == .exceptional {
+            // A pair of cool glints for the intermediate tier, distinct from the golden orbit.
+            for i in 0..<2 {
+                let gem = CAShapeLayer()
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: 0, y: -18))
+                path.addLine(to: CGPoint(x: 10, y: 0))
+                path.addLine(to: CGPoint(x: 0, y: 18))
+                path.addLine(to: CGPoint(x: -10, y: 0))
+                path.close()
+                gem.path = path.cgPath
+                gem.fillColor = UIColor(red: 0.64, green: 0.94, blue: 1, alpha: 1).cgColor
+                gem.position = i == 0 ? CGPoint(x: 53, y: 202) : CGPoint(x: 459, y: 301)
+                scene.addSublayer(gem)
+                let phase = Double(i) * 0.5
+                animate(gem, "transform.translation.y", [20, -22, 20], 3.4, phase: phase)
+                animate(gem, "transform.scale", [0, 1.1, 0, 0, 0], 3.4, phase: phase)
+            }
+        }
         if badge.rarity == .epic {
             let orbit = CALayer()
             orbit.frame = scene.bounds

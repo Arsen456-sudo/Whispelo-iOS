@@ -26,6 +26,8 @@ enum HolidayBadge: String, CaseIterable {
     case deer = "deer"
     case echo, pulse, orbit, sonata, aurora, eclipse
 
+    case cherry, whale, kite, vinyl, koi, butterfly, hourglass, lotus, phoenix, palace
+
     var title: String {
         switch self {
         case .firstStar: return "Перша зоря"
@@ -49,6 +51,16 @@ enum HolidayBadge: String, CaseIterable {
         case .sonata: return "Соната"
         case .aurora: return "Полярне сяйво"
         case .eclipse: return "Затемнення"
+        case .cherry: return "Вишеньки"
+        case .whale: return "Китеня"
+        case .kite: return "Повітряний змій"
+        case .vinyl: return "Вініл"
+        case .koi: return "Танець кої"
+        case .butterfly: return "Махаон"
+        case .hourglass: return "Пісок часу"
+        case .lotus: return "Лотос"
+        case .phoenix: return "Фенікс"
+        case .palace: return "Небесний замок"
         case .echo: return "Ехо"
         case .pulse: return "Пульс Whisp"
         case .orbit: return "Корона Whisp"
@@ -78,6 +90,16 @@ enum HolidayBadge: String, CaseIterable {
         case .sonata: return "WinterSonata"
         case .aurora: return "WinterAurora"
         case .eclipse: return "WinterEclipse"
+        case .cherry: return "WinterCherry"
+        case .whale: return "WinterWhale"
+        case .kite: return "WinterKite"
+        case .vinyl: return "WinterVinyl"
+        case .koi: return "WinterKoi"
+        case .butterfly: return "WinterButterfly"
+        case .hourglass: return "WinterHourglass"
+        case .lotus: return "WinterLotus"
+        case .phoenix: return "WinterPhoenix"
+        case .palace: return "WinterPalace"
         case .echo: return "WinterEcho"
         case .pulse: return "WinterPulse"
         case .orbit: return "WinterOrbit"

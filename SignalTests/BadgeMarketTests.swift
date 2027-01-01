@@ -8,6 +8,8 @@ struct BadgeMarketTests {
         let items = HolidayBadge.allCases
         #expect(items.filter { $0.collection == .winter }.count == 18)
         #expect(items.filter { $0.collection == .whispelo }.count == 6)
+        #expect(items.filter { $0.collection == .wonders }.count == 10)
+        #expect(items.count == 34)
         #expect(Set(items.map(\.asset)).count == items.count)
         for item in items {
             let cost = item.rarity.rawValue
