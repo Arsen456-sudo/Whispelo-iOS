@@ -83,6 +83,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         Task { _ = try? await WhispCloud.perform() }
+        if showingStories && !refreshAfterEditing { updateTableContents() }
         if refreshAfterEditing {
             refreshAfterEditing = false
             loadProfile()
@@ -170,6 +171,10 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         }
         if usesPhotoCover {
             profileCover.install(in: self) { [weak self] in self?.presentAvatarSettingsView() }
+            if isStandalone {
+                overrideCellBackgroundColor = UIColor.Signal.secondaryGroupedBackground.withAlphaComponent(1)
+                profileCover.tracksIdentityRows = true
+            }
         }
 
         defaultSeparatorInsetLeading = Self.cellHInnerMargin + 24 + OWSTableItem.iconSpacing
@@ -990,6 +995,53 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         profileCover.snap(scrollView, velocity: velocity.y, target: targetContentOffset)
     }
 
+    private var showingStories = false
+    private let storySpoilers = SpoilerRenderState()
+    private lazy var profilePicker = ChatListFolderPickerView(
+        filterTitles: ["Бейджі", OWSLocalizedString("STORIES_TITLE", comment: "Profile stories")],
+    ) { [weak self] index in
+        guard let self, self.showingStories != (index == 1) else { return }
+        self.showingStories = index == 1
+        self.updateTableContents()
+    }
+
+    private func openStoryCamera() {
+        let stories = StoriesViewController(spoilerState: storySpoilers)
+        stories.openCameraOnAppearance = true
+        navigationController?.pushViewController(stories, animated: true)
+    }
+
+    private func addStories(to contents: OWSTableContents) {
+        let section = OWSTableSection()
+        section.customHeaderHeight = 8
+        guard StoryManager.areStoriesEnabled else {
+            section.add(.disclosureItem(icon: .genericStories, withText: "Налаштувати історії") { [weak self] in
+                self?.navigationController?.pushViewController(StoryPrivacySettingsViewController(), animated: true)
+            })
+            contents.add(section)
+            return
+        }
+        let model = DependenciesBridge.shared.db.read { tx in
+            var messages = [StoryMessage]()
+            StoryFinder.enumerateOutgoingStories(transaction: tx) { story, _ in messages.append(story) }
+            return MyStoryViewModel(messages: messages, transaction: tx)
+        }
+        section.add(OWSTableItem(customCellBlock: { [weak self] in
+            guard let self else { return UITableViewCell() }
+            let cell = MyStoryCell(style: .default, reuseIdentifier: nil)
+            cell.configure(with: model, spoilerState: self.storySpoilers) { [weak self] in self?.openStoryCamera() }
+            return cell
+        }, actionBlock: { [weak self] in
+            guard let self else { return }
+            if model.messages.isEmpty {
+                self.openStoryCamera()
+            } else {
+                self.navigationController?.pushViewController(MyStoriesViewController(spoilerState: self.storySpoilers), animated: true)
+            }
+        }))
+        contents.add(section)
+    }
+
     private func addProfileDetails(to contents: OWSTableContents) {
         let info = OWSTableSection()
         info.customHeaderHeight = 12
@@ -1001,9 +1053,31 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         }
         if let localUsernameState { appendUsernameRows(localUsernameState, to: info) }
         contents.add(info)
+        let tabs = OWSTableSection()
+        tabs.hasBackground = false
+        tabs.customHeaderHeight = 20
+        tabs.customFooterHeight = 0.01
+        let pickerItem = OWSTableItem(customCellBlock: { [weak self] in
+            let cell = UITableViewCell()
+            guard let self else { return cell }
+            cell.backgroundColor = .clear
+            cell.selectionStyle = .none
+            let picker = self.profilePicker
+            picker.removeFromSuperview()
+            cell.contentView.addSubview(picker)
+            picker.autoPinEdgesToSuperviewEdges()
+            return cell
+        }, actionBlock: nil)
+        pickerItem.customRowHeight = 48
+        tabs.add(pickerItem)
+        contents.add(tabs)
+        if showingStories {
+            addStories(to: contents)
+            return
+        }
         if holidayBadges.isEmpty {
             let empty = OWSTableSection()
-            empty.customHeaderHeight = 16
+            empty.customHeaderHeight = 8
             empty.hasBackground = false
             empty.add(OWSTableItem(customCellBlock: {
                 let cell = UITableViewCell()
@@ -1036,7 +1110,7 @@ class ProfileSettingsViewController: OWSTableViewController2 {
         let badges = holidayBadges
         let collection = OWSTableSection()
         collection.hasBackground = false
-        collection.customHeaderHeight = 16
+        collection.customHeaderHeight = 8
         collection.add(OWSTableItem(customCellBlock: { [weak self] in
             let cell = UITableViewCell()
             cell.selectionStyle = .none

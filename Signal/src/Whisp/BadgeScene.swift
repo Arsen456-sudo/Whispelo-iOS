@@ -48,6 +48,40 @@ final class BadgeScene: UIView {
     private let wash = CAGradientLayer()
     private let pattern = CALayer()
     private var tileSize = CGSize.zero
+    private var glyphs: [(layer: CALayer, origin: CGPoint, opacity: Float)] = []
+    private var profileMotion: (height: CGFloat, baseline: CGFloat, center: CGPoint, anchor: CGPoint, progress: CGFloat)?
+
+    func compress(height: CGFloat, baseline: CGFloat, toward center: CGPoint, from anchor: CGPoint, progress: CGFloat) {
+        profileMotion = (height, baseline, center, anchor, progress)
+        updatePattern()
+    }
+
+    private func updatePattern() {
+        guard let pose = profileMotion, bounds.width > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        wash.frame = CGRect(x: 0, y: 0, width: bounds.width, height: pose.height)
+        let reach = max(1, hypot(bounds.midX, max(pose.anchor.y, pose.baseline - pose.anchor.y)))
+        let reduced = UIAccessibility.isReduceMotionEnabled
+        for glyph in glyphs {
+            let x = glyph.origin.x
+            let y = glyph.origin.y * pose.baseline
+            let distance = hypot(x - pose.anchor.x, y - pose.anchor.y)
+            let delay = 0.68 * min(1, distance / reach)
+            let phase = max(0, min(1, (pose.progress - delay) / 0.32))
+            let t = reduced ? 0 : phase * phase * (3 - 2 * phase)
+            let rise = glyph.origin.y * pose.height
+            let bend = (x - bounds.midX) * 0.22 * sin(.pi * t)
+            let point = CGPoint(x: x + (pose.center.x - x) * t + bend,
+                                y: rise + (pose.center.y - rise) * t)
+            glyph.layer.position = point
+            glyph.layer.opacity = glyph.opacity * Float(1 - t * t)
+            let scale = 1 - 0.88 * t
+            let angle: CGFloat = x < bounds.midX ? 0.24 : -0.24
+            glyph.layer.setAffineTransform(CGAffineTransform(rotationAngle: angle * (1 + t * 3)).scaledBy(x: scale, y: scale))
+        }
+    }
     private(set) var badge: HolidayBadge?
 
     override init(frame: CGRect) {
@@ -77,6 +111,7 @@ final class BadgeScene: UIView {
 
     @objc private func refresh() {
         pattern.removeAllAnimations()
+        glyphs.removeAll(keepingCapacity: true)
         pattern.sublayers = nil
         tileSize = .zero
         guard let badge else { wash.colors = nil; return }
@@ -101,10 +136,12 @@ final class BadgeScene: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        wash.frame = bounds
+        if profileMotion == nil { wash.frame = bounds }
         pattern.frame = bounds
         guard let badge, window != nil, bounds.width > 0, tileSize != bounds.size else { return }
+        defer { updatePattern() }
         tileSize = bounds.size
+        glyphs.removeAll(keepingCapacity: true)
         pattern.sublayers = nil
         let symbol = UIImage(systemName: badge.backdropStyle.2) ?? UIImage(systemName: "sparkle")
         let glyph = symbol?.withTintColor(.white, renderingMode: .alwaysOriginal).cgImage
@@ -121,10 +158,12 @@ final class BadgeScene: UIView {
                 dot.opacity = row < 5 ? 0.13 : 0.055
                 dot.setAffineTransform(CGAffineTransform(rotationAngle: index.isMultiple(of: 2) ? 0.24 : -0.24))
                 pattern.addSublayer(dot)
+                glyphs.append((dot, CGPoint(x: dot.position.x, y: (CGFloat(row) + 0.4) / 8), dot.opacity))
                 guard !UIAccessibility.isReduceMotionEnabled else { continue }
                 let drift = CABasicAnimation(keyPath: "position.y")
-                drift.fromValue = dot.position.y - 7
-                drift.toValue = dot.position.y + 7
+                drift.isAdditive = true
+                drift.fromValue = -5
+                drift.toValue = 5
                 drift.duration = 2.6 + Double(index % 5) * 0.37
                 drift.beginTime = CACurrentMediaTime() - Double(index % 11) * 0.54
                 drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)

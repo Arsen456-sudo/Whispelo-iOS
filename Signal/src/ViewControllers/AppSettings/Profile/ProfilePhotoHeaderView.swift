@@ -32,6 +32,8 @@ final class ProfilePhotoHeaderView: UIView {
     private var loadedThreadPhoto = false
     private var threadPhotoData: Data?
     private var isPinned = false
+    var tracksIdentityRows = false
+    private var identityBoundary: CGFloat = 0
     private var initialPosePending = true
     private var restingOffset: CGFloat = 0
 
@@ -42,7 +44,12 @@ final class ProfilePhotoHeaderView: UIView {
         let end = max(restingOffset, identityTop - (window?.safeAreaInsets.top ?? 0))
         guard restingOffset > 0, current > 0 else { return }
         let limit = max(0, scroll.contentSize.height + scroll.adjustedContentInset.bottom + top - scroll.bounds.height)
-        if current > restingOffset && current < end && proposed >= restingOffset && abs(velocity) < 0.85 {
+        // Require actual finger travel to reveal the cover. A fast fling alone cannot open it.
+        if backdrop.isCompact && proposed < restingOffset {
+            target.pointee.y = min(limit, restingOffset) - top
+        } else if !backdrop.isCompact && current < restingOffset && proposed <= current {
+            target.pointee.y = -top
+        } else if current > restingOffset && current < end && proposed >= restingOffset && abs(velocity) < 0.85 {
             target.pointee.y = min(limit, (current - restingOffset) > 0.55 * (end - restingOffset) ? end : restingOffset) - top
         } else if proposed > restingOffset && proposed < end {
             target.pointee.y = min(limit, proposed > (end + restingOffset) / 2 ? end : restingOffset) - top
@@ -256,6 +263,9 @@ final class ProfilePhotoHeaderView: UIView {
                 }
             }
         }
+        if tracksIdentityRows, table.numberOfSections > 0, table.numberOfRows(inSection: 0) > 0 {
+            identityBoundary = table.rectForRow(at: IndexPath(row: 0, section: 0)).maxY
+        }
         updateScroll(in: owner)
     }
 
@@ -263,7 +273,7 @@ final class ProfilePhotoHeaderView: UIView {
         let table = owner.tableView
         guard table.tableHeaderView === self, let nameAnchor, photoHeight > 0 else { return }
         let offset = table.contentOffset.y + table.adjustedContentInset.top
-        backdrop.reveal(height: photoHeight, identityTop: identityTop, offset: offset)
+        backdrop.reveal(height: photoHeight, identityTop: identityTop, offset: offset, boundary: identityBoundary)
         if backdrop.isCompact {
             let frame = backdrop.photoView.frame
             photoButton.frame = frame.offsetBy(dx: 0, dy: offset)
@@ -297,6 +307,9 @@ private final class ProfilePhotoBackdropView: UIView {
     private let clearMask = CAGradientLayer()
     private let softMask = CAGradientLayer()
     private let bridge = CAShapeLayer()
+    private let mergeBlur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+    private let mergeShade = CAGradientLayer()
+    private var rowBoundary: CGFloat = 0
     private let veil = CAGradientLayer()
     private let statusFade = CAGradientLayer()
     private var renderTask: Task<Void, Never>?
@@ -330,6 +343,12 @@ private final class ProfilePhotoBackdropView: UIView {
         photoView.layer.mask = clearMask
         softened.layer.mask = softMask
         layer.addSublayer(statusFade)
+        mergeBlur.isUserInteractionEnabled = false
+        mergeBlur.isHidden = true
+        photoView.addSubview(mergeBlur)
+        mergeShade.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.82).cgColor, UIColor.clear.cgColor]
+        mergeShade.isHidden = true
+        photoView.layer.addSublayer(mergeShade)
         bridge.fillColor = UIColor.black.cgColor
         layer.addSublayer(bridge)
         veil.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.5).cgColor, UIColor.clear.cgColor]
@@ -363,8 +382,9 @@ private final class ProfilePhotoBackdropView: UIView {
         }
     }
 
-    func reveal(height: CGFloat, identityTop: CGFloat, offset: CGFloat) {
-        guard height != revealHeight || identityTop != self.identityTop || offset != self.offset else { return }
+    func reveal(height: CGFloat, identityTop: CGFloat, offset: CGFloat, boundary: CGFloat) {
+        guard height != revealHeight || identityTop != self.identityTop || offset != self.offset || boundary != rowBoundary else { return }
+        rowBoundary = boundary
         self.revealHeight = height
         self.identityTop = identityTop
         self.offset = offset
@@ -407,40 +427,71 @@ private final class ProfilePhotoBackdropView: UIView {
         let previous = isCompact
         let rest = max(0, identityTop - top - base - 28)
         let snap = min(82, max(12, rest * 0.4))
-        isCompact = offset > (previous ? snap * 0.52 : snap) || (decorated && rest == 0 && offset >= 0)
+        let openThreshold = min(snap * 0.4, rest * 0.12)
+        isCompact = offset > (previous ? openThreshold : snap) || (decorated && rest == 0 && offset >= 0)
         let morph: CGFloat = isCompact ? 1 : 0
         let approach = smooth((offset - rest) / max(1, identityTop - top - rest))
-        let diameter = base * (1 - (island ? 0.72 : 0.58) * approach)
-        let centerY = bottom - diameter / 2
-        let circle = CGRect(x: bounds.midX - diameter / 2, y: centerY - diameter / 2, width: diameter, height: diameter)
+        let joining = island && isCompact && approach > 0
+        let linear = min(1, max(0, (offset - rest) / max(1, identityTop - top - rest)))
+        let diameter = joining ? base + (32 - base) * linear : base * (1 - 0.58 * approach)
+        let radius = diameter / 2
+        let x = bounds.midX
+        let circle = CGRect(x: x - radius, y: bottom - diameter, width: diameter, height: diameter)
         photoView.frame = isCompact ? circle : imageFrame
-        photoView.layer.cornerRadius = isCompact ? diameter / 2 : 0
-        bridge.isHidden = !island || !isCompact || approach <= 0.12
-        if !bridge.isHidden {
-            let join = smooth((approach - 0.12) / 0.58)
-            let x = bounds.midX
-            let tip = circle.minY + diameter * 0.23
-            let neck = 5 + 15 * join
+        photoView.layer.cornerRadius = isCompact ? radius : 0
+        let join = joining ? smooth((approach - 0.08) / 0.75) : 0
+        mergeBlur.isHidden = join == 0
+        mergeShade.isHidden = join == 0
+        bridge.isHidden = join == 0
+        if join > 0 {
+            mergeBlur.frame = photoView.bounds
+            mergeBlur.alpha = min(1, 1.15 * join)
+            mergeShade.frame = photoView.bounds
+            mergeShade.locations = [0, NSNumber(value: Double(join * 0.84)), 1]
+            mergeShade.opacity = Float(min(1, join * 1.8))
+
+            // Use the circle's tangent for both sides of the neck.
+            let angle = CGFloat.pi * (0.14 + 0.22 * join)
+            let dx = radius * sin(angle)
+            let y = circle.midY - radius * cos(angle)
+            let shoulder = min(50, dx + 12 + 15 * join)
+            let reach = min(radius * 0.55, max(0, y - edge) * 0.7)
+            let capsuleY = edge - 5
             let path = UIBezierPath()
-            path.move(to: CGPoint(x: x - 46, y: edge - 8))
-            path.addCurve(to: CGPoint(x: x - neck, y: tip), controlPoint1: CGPoint(x: x - 16, y: edge), controlPoint2: CGPoint(x: x - 4, y: tip - 9))
-            path.addQuadCurve(to: CGPoint(x: x + neck, y: tip), controlPoint: CGPoint(x: x, y: tip + diameter * 0.32 * join))
-            path.addCurve(to: CGPoint(x: x + 46, y: edge - 8), controlPoint1: CGPoint(x: x + 4, y: tip - 9), controlPoint2: CGPoint(x: x + 16, y: edge))
+            path.move(to: CGPoint(x: x - shoulder, y: capsuleY))
+            path.addCurve(to: CGPoint(x: x - dx, y: y),
+                          controlPoint1: CGPoint(x: x - shoulder * 0.42, y: capsuleY),
+                          controlPoint2: CGPoint(x: x - dx + reach * cos(angle), y: y - reach * sin(angle)))
+            path.addArc(withCenter: CGPoint(x: x, y: circle.midY), radius: radius,
+                        startAngle: -.pi / 2 - angle, endAngle: -.pi / 2 + angle, clockwise: true)
+            path.addCurve(to: CGPoint(x: x + shoulder, y: capsuleY),
+                          controlPoint1: CGPoint(x: x + dx - reach * cos(angle), y: y - reach * sin(angle)),
+                          controlPoint2: CGPoint(x: x + shoulder * 0.42, y: capsuleY))
             path.close()
             bridge.path = path.cgPath
-            bridge.opacity = Float(join * (1 - smooth((approach - 0.84) / 0.16)))
+            bridge.opacity = Float(smooth(join * 2) * (1 - smooth((linear - 0.84) / 0.16)))
         }
         softened.frame = imageFrame
         softened.alpha = 1 - morph
         softened.isHidden = isCompact
         statusFade.opacity = Float(1 - morph)
-        photoView.alpha = isCompact ? 1 - smooth((edge + 30 - bottom) / 30) : 1
+        photoView.alpha = isCompact ? 1 - smooth((linear - 0.84) / 0.16) : 1
         diffuse.isHidden = decorated && isCompact
         backgroundColor = decorated && isCompact ? .black : .Signal.groupedBackground
         decoration.frame = bounds
         veil.frame = decoration.bounds
-        let start = min(revealHeight - 52, identityTop - rest + 123 - max(0, offset - rest))
-        veil.locations = [start, (start + revealHeight) / 2, revealHeight].map { NSNumber(value: Double(min(1, max(0, $0 / bounds.height)))) }
+        if decorated {
+            let boundary = rowBoundary > 0 ? rowBoundary : revealHeight + rest
+            let height = max(1, boundary - offset)
+            let feather = min(100, height * 0.36)
+            veil.locations = [height - feather, height - feather * 0.46, height].map {
+                NSNumber(value: Double(min(1, max(0, $0 / bounds.height))))
+            }
+            decoration.compress(height: height, baseline: max(1, boundary - rest),
+                                toward: CGPoint(x: x, y: circle.midY),
+                                from: CGPoint(x: x, y: identityTop - rest - 12 - base / 2),
+                                progress: linear)
+        }
         let oldAlpha = decoration.alpha
         decoration.alpha = decorated ? morph : 0
         if hasGeometry, !reduced, window != nil {

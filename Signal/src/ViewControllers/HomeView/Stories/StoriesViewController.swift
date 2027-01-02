@@ -129,10 +129,16 @@ class StoriesViewController: OWSViewController, StoryListDataSourceDelegate, Hom
 
     private var viewIsAppeared = false
 
+    var openCameraOnAppearance = false
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
 
         self.viewIsAppeared = true
+        if openCameraOnAppearance {
+            openCameraOnAppearance = false
+            showCameraView()
+        }
 
         // Whether or not the theme has changed, always ensure
         // the right theme is applied. The initial collapsed
